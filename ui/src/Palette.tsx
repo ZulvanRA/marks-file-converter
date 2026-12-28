@@ -29,7 +29,7 @@ export function Palette({ close }: { close: () => void }) {
   const items = useMemo<Item[]>(() => {
     const open = (view: View) => () => { close(); go(view) }
     const mark = (m: MarkSummary): Item => ({
-      key: m.id, icon: <TypeIcon type={m.type} />, label: m.name, text: m.snippet,
+      key: m.id, icon: <TypeIcon type={m.id.toLowerCase().endsWith('.md') ? 'md' : m.type} />, label: m.name, text: m.snippet,
       note: m.hits ? plural(m.hits, 'match', 'matches') : m.folder,
       run: open(viewOf(m.id, m.hits ? q : undefined)),
     })
