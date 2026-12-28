@@ -254,3 +254,27 @@ def test_view_a_folder_without_changing_it(site, tmp_path):
     assert {p: p.stat().st_mtime_ns for p in desk.rglob("*")} == before
     site("/api/view/close", {"root": root})
     assert site("/api/state")[1]["views"] == [] and (desk / "a.txt").exists()
+
+
+def test_combine_uploads_and_documents(site, tmp_path):
+    made = samples.make_all(tmp_path / "samples")
+    desk = tmp_path / "desk"
+    desk.mkdir()
+    (desk / "a.txt").write_text("from the folder")
+    root = site("/api/view/open", {})[1]["root"]
+
+    def send(order, name="Semua é"):
+        body = b"".join(f'--B\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode()
+                        for k, v in (("order", json.dumps(order)), ("name", name), ("folder", "")))
+        for file in ("dok.pdf", "scan.pdf"):
+            body += f'--B\r\nContent-Disposition: form-data; name="file"; filename="{file}"\r\n\r\n'.encode() + (made / file).read_bytes() + b"\r\n"
+        return site("/api/combine", data=body + b"--B--\r\n", headers={"Content-Type": "multipart/form-data; boundary=B"})
+    assert send([1, {"root": root, "path": "a.txt"}, 0])[0] == 200
+    item = site.wait()[-1]
+    assert (item["status"], item["mark"], item["parts"]) == ("done", "Semua é.pdf", 3), item
+    import pymupdf
+    with pymupdf.open(tmp_path / "lib" / "Semua é.pdf") as d:
+        assert d.page_count == 4 and "from the folder" in d[1].get_text()
+    for bad in ([7], [{"root": root, "path": "../in.txt"}], ["x"], [], 3, [-1]):
+        assert send(bad)[0] == 400, bad
+    assert (desk / "a.txt").read_text() == "from the folder"

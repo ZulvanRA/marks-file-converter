@@ -9,7 +9,7 @@ import { MarkRow } from './MarkList'
 
 const ABOUT: Record<Target, string> = {
   markdown: 'PDF, Word, Excel, PowerPoint, web pages, books, photos and scans.',
-  pdf: 'Word, Excel, PowerPoint, web pages, books, text and photos.',
+  pdf: 'Word, Excel, PowerPoint, web pages, books, text and photos. Put several in one PDF if you like.',
   excel: 'Tables from PDF, Word, PowerPoint, web pages and scans. Each table gets its own sheet.',
   images: 'Every page of a document becomes a PNG picture.',
 }

@@ -228,6 +228,26 @@ class Service:
             return self.conversions.add(file.raw_filename, file.file, request.forms.getunicode("folder") or "",
                                         request.forms.target or "markdown")
 
+        @api("POST", "/api/combine")
+        def combine(body):
+            """Several files in one PDF. `order` says what comes when: the number of an
+            uploaded file, or the place of a document that Marks can already see."""
+            uploads, parts = request.files.getall("file"), []
+            try:
+                for entry in json.loads(request.forms.getunicode("order")):
+                    if isinstance(entry, int) and 0 <= entry < len(uploads):
+                        parts.append((uploads[entry].raw_filename, uploads[entry].file))
+                    else:
+                        path = self._file(entry["root"], entry["path"])
+                        parts.append((path.name, open(path, "rb")))
+                return self.conversions.combine(request.forms.getunicode("name") or "", parts,
+                                                request.forms.getunicode("folder") or "")
+            except (TypeError, KeyError, ValueError) as e:
+                raise LibraryError("Those files could not be read. Add them again.") from e
+            finally:
+                for _, stream in parts:
+                    stream.close()
+
         @api("POST", "/api/convert")
         def convert(body):
             """Convert a document that Marks can already see."""

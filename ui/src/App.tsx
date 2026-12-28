@@ -9,6 +9,7 @@ import { OutsidePage } from './Outside'
 import { Palette } from './Palette'
 import { Reader } from './Reader'
 import { Sidebar } from './Sidebar'
+import { Stage, type Draft, type Staged } from './Stage'
 import { Toasts, useToast } from './Toasts'
 import { Tray } from './Tray'
 import { FileView } from './Viewer'
@@ -29,8 +30,10 @@ function Marks() {
   const folder = useRef<HTMLInputElement>(null)
   const guard = useRef<Actions['guard']['current']>(null)
   const alone = useRef<string | null>(null)            // a single file that opens when it is ready
-  const now = useRef({ view, state })
-  now.current = { view, state }
+  const [draft, setDraft] = useState<Draft | null>(null)      // files that wait to become one PDF
+  const drafts = useRef(new Map<string, Draft>())      // of PDFs in the making, to change them if one fails
+  const now = useRef({ view, state, draft })
+  now.current = { view, state, draft }
 
   const refresh = useCallback(async () => {
     try {
@@ -75,22 +78,31 @@ function Marks() {
     return () => clearInterval(timer)
   }, [working, poll])
 
+  const stage = useCallback((items: Staged[], folder: string, skipped = 0) =>
+    setDraft((d) => (d ? { ...d, skipped, items: [...d.items, ...items] } : { items, folder, skipped })), [])
   const add = useCallback(async (list: File[]) => {
-    const { state, view } = now.current
+    const { state, view, draft } = now.current
     if (!state || !list.length) return
+    const into = draft ? 'pdf' : state.settings.target
+    const types = into === 'pdf' ? [...state.targets.pdf, '.pdf'] : state.targets[into]
     const hidden = (f: File) => f.name.startsWith('~$') || f.name.startsWith('.') || /^(thumbs\.db|desktop\.ini)$/i.test(f.name)
     const wanted = list.filter((f) => !hidden(f))
-    const known = wanted.length > 1 ? wanted.filter((f) => state.targets[state.settings.target].some((t) => f.name.toLowerCase().endsWith(t))) : wanted
-    if (known.length < wanted.length) toast(`${plural(wanted.length - known.length, 'file')} skipped because Marks cannot turn that type into ${TARGET_NAMES[state.settings.target]}`, 'danger')
+    const known = wanted.length > 1 || into === 'pdf' ? wanted.filter((f) => types.some((t) => f.name.toLowerCase().endsWith(t))) : wanted
+    const skipped = wanted.length - known.length
+    if (skipped && !(into === 'pdf' && (draft || known.length))) toast(`${plural(wanted.length - known.length, 'file')} skipped because Marks cannot turn that type into ${TARGET_NAMES[into]}`, 'danger')
     const target = view.name === 'folder' ? view.folder : view.name === 'mark' ? state.marks.find((m) => m.id === view.id)?.folder ?? '' : view.name === 'file' && !view.root ? view.path.split('/').slice(0, -1).join('/') : ''
+    if (into === 'pdf') {
+      if (known.length || draft) stage(known.map((file) => ({ key: crypto.randomUUID(), name: file.name, file })), target, skipped)
+      return
+    }
     for (const file of known) {
       try {
-        const id = await upload(file, target, state.settings.target)
+        const id = await upload(file, target, into)
         alone.current = known.length === 1 ? id : null
       } catch (e) { toast(`${file.name}: ${errorText(e)}`, 'danger') }
       await poll()
     }
-  }, [poll, toast])
+  }, [poll, toast, stage])
 
   useEffect(() => {
     let depth = 0
@@ -107,7 +119,8 @@ function Marks() {
     }
     const paste = (e: ClipboardEvent) => {
       const list = [...(e.clipboardData?.files ?? [])]
-      if (!list.length || (e.target as HTMLElement).closest?.('textarea,input')) return
+      if (!list.length || (e.target as HTMLElement).closest?.('textarea')) return
+      if ((e.target as HTMLElement).closest?.('input') && e.clipboardData?.getData('text')) return
       e.preventDefault()
       const stamp = new Date().toLocaleString('sv').replace(/:/g, '.')
       void add(list.map((f) => (f.name === 'image.png' ? new File([f], `Screenshot ${stamp}.png`, { type: f.type }) : f)))
@@ -115,7 +128,7 @@ function Marks() {
     const keys = (e: KeyboardEvent) => {
       if (e.ctrlKey && e.key.toLowerCase() === 'k') { e.preventDefault(); if (!document.querySelector('dialog[open]')) setPalette(true) }
       if (e.ctrlKey && e.key.toLowerCase() === 'b') { e.preventDefault(); const s = now.current.state; if (s) set({ sidebar: !s.settings.sidebar }) }
-      if (e.ctrlKey && e.key.toLowerCase() === 'o') { e.preventDefault(); files.current?.click() }
+      if (e.ctrlKey && e.key.toLowerCase() === 'o') { e.preventDefault(); if (now.current.draft || !document.querySelector('dialog[open]')) files.current?.click() }
     }
     const list: [string, EventListener][] = [['dragenter', enter as EventListener], ['dragleave', leave as EventListener],
       ['dragover', over as EventListener], ['drop', drop as EventListener], ['paste', paste as EventListener], ['keydown', keys as EventListener]]
@@ -142,9 +155,14 @@ function Marks() {
     } catch (e) { toast(errorText(e), 'danger') }
   }, [refresh, go, toast])
   const convert = useCallback(async (root: string, path: string, target: Target) => {
+    if (target === 'pdf' && !now.current.draft) {
+      const parts = path.split('/')
+      const name = parts.pop()!
+      return stage([{ key: crypto.randomUUID(), name, root, path }], root ? '' : parts.join('/'))
+    }
     try { await post('/api/convert', { root, path, target }) } catch (e) { toast(errorText(e), 'danger') }
     await poll()
-  }, [poll, toast])
+  }, [poll, toast, stage])
   const favorite = useCallback(async (m: MarkSummary) => {
     try { await post('/api/mark/favorite', { id: m.id, value: !m.favorite }); await refresh() } catch (e) { toast(errorText(e), 'danger') }
   }, [refresh, toast])
@@ -170,11 +188,13 @@ function Marks() {
             : view.name === 'outside' ? <OutsidePage root={view.root} path={view.path} /> : <ListPage />}
         </main>
       </div>
-      {dragging && view.name !== 'home' && <div className="drop"><Mascot size={140} mood="wide" tone={toneOf(iconType(target))} /><strong>Drop to turn into {TARGET_NAMES[target]}{place}</strong></div>}
-      <Tray poll={() => void poll()} />
+      {dragging && !draft && view.name !== 'home' && <div className="drop"><Mascot size={140} mood="wide" tone={toneOf(iconType(target))} /><strong>Drop to turn into {TARGET_NAMES[target]}{place}</strong></div>}
+      {draft && <Stage draft={draft} change={setDraft} close={() => setDraft(null)} dragging={dragging}
+        started={(ids, made) => { ids.forEach((id) => drafts.current.set(id, made)); alone.current = ids[0] ?? null; setDraft(null); void poll() }} />}
+      <Tray poll={() => void poll()} edit={(id) => (drafts.current.has(id) ? () => setDraft(drafts.current.get(id)!) : undefined)} />
       {palette && <Palette close={closePalette} />}
       <Dialogs ask={ask} close={() => setAsk(null)} />
-      <input ref={files} type="file" multiple hidden accept={state.targets[target].join(',')} onChange={chosen} />
+      <input ref={files} type="file" multiple hidden accept={(draft || target === 'pdf' ? [...state.targets.pdf, '.pdf'] : state.targets[target]).join(',')} onChange={chosen} />
       <input ref={(el) => { folder.current = el; el?.setAttribute('webkitdirectory', '') }} type="file" hidden onChange={chosen} />
     </ActionsContext.Provider>
   )

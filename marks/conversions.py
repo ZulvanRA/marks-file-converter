@@ -41,6 +41,25 @@ class Conversions:
                   target=target)
         return key
 
+    def combine(self, name, parts, folder=""):
+        """Put several files into one PDF. `parts` is a list of (name, stream), in order."""
+        if not parts:
+            raise LibraryError("Add a file first.")
+        key = uuid.uuid4().hex
+        place = self.incoming / key
+        place.mkdir(parents=True)
+        files, size = [], 0
+        for n, (part, stream) in enumerate(parts, 1):
+            part = Path(part.replace("\\", "/")).name or "document"
+            file = place / f"{n}{Path(part).suffix.lower()}"
+            with open(file, "wb") as out:
+                shutil.copyfileobj(stream, out, 1 << 20)
+            files.append((str(file), part))
+            size += file.stat().st_size
+        self._put(key, name=f"{name.strip() or Path(files[0][1]).stem}.pdf", folder=folder, file=place / "parts", parts=files,
+                  digest="", size=size, force=True, target="pdf")
+        return key
+
     def again(self, mark):
         """Convert the Original of a Mark once more."""
         original = self.library().original(mark)
@@ -56,14 +75,14 @@ class Conversions:
 
     def _put(self, key, **item):
         with self.lock:
-            self.items[key] = {"id": key, "status": "queued", "message": "", "mark": None, "replaces": None,
+            self.items[key] = {"id": key, "status": "queued", "message": "", "mark": None, "replaces": None, "parts": None,
                                "added": time.time(), **item}
         self.wake.set()
 
     def list(self):
         with self.lock:
             shown = ("id", "name", "size", "folder", "status", "message", "mark", "target")
-            return [{k: item[k] for k in shown} for item in self.items.values()]
+            return [{**{k: item[k] for k in shown}, "parts": len(item["parts"] or [])} for item in self.items.values()]
 
     def stop(self, key):
         with self.lock:
@@ -80,7 +99,7 @@ class Conversions:
             item = self.items.get(key)
             if not item or item["status"] in (*ACTIVE, "done"):
                 return
-            if not item["file"].exists():
+            if not item["file"].parent.exists():
                 raise LibraryError("Add the file again to convert it.")
             item.update(status="queued", message="", stopping=False, force=True)
         self.wake.set()
@@ -135,7 +154,7 @@ class Conversions:
                 return
         out = item["file"].parent / "out"
         shutil.rmtree(out, ignore_errors=True)
-        result = self.engine.run(item["file"], item["target"], out, lambda text: item.update(message=text),
+        result = self.engine.run(item["parts"] or item["file"], "combine" if item["parts"] else item["target"], out, lambda text: item.update(message=text),
                                  lambda: item.get("stopping"))
         library, stem = self.library(), Path(item["name"]).stem
         if not markdown:

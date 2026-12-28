@@ -7,6 +7,7 @@ import base64
 import html as html_lib
 import io
 import re
+import shutil
 import uuid
 from pathlib import Path
 
@@ -48,6 +49,51 @@ def make(path, target, out, progress=lambda text: None, helper=lambda pid: None)
         raise ConvertError("The file could not be opened. Another program may be using it.")
     except Exception as e:
         raise ConvertError(f"The file could not be converted. ({type(e).__name__}: {e})") from e
+
+
+def combine(parts, out, progress=lambda text: None, helper=lambda pid: None):
+    """Put several files, in this order, into one PDF with a bookmark for each.
+
+    `parts` is a list of (path, name for the user). Returns notes for the user.
+    """
+    import pymupdf
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    notes, marks, part = [], [], out / "part.pdf"
+    with pymupdf.open() as whole:
+        for n, (path, name) in enumerate(parts, 1):
+            step = f"File {n} of {len(parts)}: " if len(parts) > 1 else ""
+            progress(step + name)
+            path = Path(path)
+            try:
+                if path.suffix.lower() == ".pdf":
+                    converter.check(path)
+                    source = path
+                else:
+                    part.unlink(missing_ok=True)
+                    found = make(path, "pdf", out / "one", lambda text, step=step: progress(step + text), helper)
+                    notes += [f"{name}: {note}" if len(parts) > 1 else note for note in found]
+                    source = (out / "one" / "result.pdf").replace(part)
+                with pymupdf.open(source) as pdf:
+                    if pdf.needs_pass:
+                        raise ConvertError("This PDF is locked with a password. Remove the password, then add it again.")
+                    if not pdf.page_count:
+                        raise ConvertError("This PDF has no pages.")
+                    marks.append([1, Path(name).stem, whole.page_count + 1])
+                    whole.insert_pdf(pdf)
+            except (ConvertError, MemoryError) as e:
+                if isinstance(e, MemoryError) or len(parts) == 1:
+                    raise
+                raise ConvertError(f"{name}: {e}") from e
+            except Exception as e:
+                raise ConvertError(f"{name}: This file could not be read. It may be damaged.") from e
+        if len(parts) > 1:
+            whole.set_toc(marks)
+        progress("Saving the PDF")
+        whole.save(out / "result.pdf", garbage=3, deflate=True)
+    part.unlink(missing_ok=True)
+    shutil.rmtree(out / "one", ignore_errors=True)
+    return notes
 
 
 # ---- PDF

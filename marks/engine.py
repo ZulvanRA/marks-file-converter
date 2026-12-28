@@ -24,7 +24,10 @@ def worker(connection):
             return
         say = lambda text: connection.send(("progress", text))
         try:
-            if target == "markdown":
+            if target == "combine":
+                notes = targets.combine(path, out, say, lambda pid: connection.send(("helper", pid)))
+                connection.send(("done", notes))
+            elif target == "markdown":
                 doc = converter.convert(path, ASSETS, say)
                 connection.send(("done", (doc.markdown, doc.images, doc.reviews)))
             else:
@@ -42,12 +45,13 @@ class Engine:
         self.process = self.pipe = self.helper = self.timer = None
 
     def run(self, path, target, out=None, progress=lambda text: None, stopping=lambda: False):
-        """The result of the worker. Raises LibraryError, or Stopped."""
+        """The result of the worker. For the target "combine", `path` is a list of
+        (path, name). Raises LibraryError, or Stopped."""
         with self.lock:
             if self.timer:
                 self.timer.cancel()
             try:
-                return self._run((str(path), target, out and str(out)), progress, stopping)
+                return self._run((path if target == "combine" else str(path), target, out and str(out)), progress, stopping)
             finally:
                 self.timer = threading.Timer(IDLE_SECONDS, self._idle)
                 self.timer.daemon = True

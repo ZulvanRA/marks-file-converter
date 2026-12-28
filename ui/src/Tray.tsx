@@ -14,7 +14,7 @@ const ICONS = {
 }
 
 /** The files being converted, and how each one ended. */
-export function Tray({ poll }: { poll: () => void }) {
+export function Tray({ poll, edit }: { poll: () => void; edit: (id: string) => (() => void) | undefined }) {
   const { state, go } = useActions()
   const toast = useToast()
   const [open, setOpen] = useState(true)
@@ -33,7 +33,7 @@ export function Tray({ poll }: { poll: () => void }) {
   const title = active.length ? `Converting ${plural(active.length, 'file')}`
     : failed ? `${plural(failed, 'file')} could not be converted` : `${plural(items.length, 'file')} finished`
   const line = (i: Conversion) =>
-    i.status === 'queued' ? `Waiting to become ${TARGET_NAMES[i.target]}` : i.status === 'done' ? i.message || `${i.target === 'images' ? 'Pictures' : TARGET_NAMES[i.target]} added to your Library` : i.message
+    i.status === 'queued' ? (i.parts > 1 ? `Waiting to combine ${i.parts} files` : `Waiting to become ${TARGET_NAMES[i.target]}`) : i.status === 'done' ? i.message || `${i.parts > 1 ? `${i.parts} files in one ` : ''}${i.target === 'images' ? 'Pictures' : TARGET_NAMES[i.target]} added to your Library` : i.message
   return (
     <section className="tray" aria-label="Conversions">
       <header>
@@ -49,6 +49,7 @@ export function Tray({ poll }: { poll: () => void }) {
           {isActive(i) && <Button size="sm" variant="ghost" onClick={() => act('stop', { id: i.id })}>Stop</Button>}
           {i.status === 'duplicate' && <Button size="sm" variant="ghost" onClick={() => act('retry', { id: i.id })}>Add anyway</Button>}
           {i.status === 'stopped' && <Button size="sm" variant="ghost" onClick={() => act('retry', { id: i.id })}>Convert</Button>}
+          {(i.status === 'failed' || i.status === 'stopped') && edit(i.id) && <Button size="sm" variant="ghost" onClick={edit(i.id)}>Edit files</Button>}
           {i.mark && <Button size="sm" variant="secondary" onClick={() => go(viewOf(i.mark!))}>Open</Button>}
         </li>))}</ul>}
     </section>

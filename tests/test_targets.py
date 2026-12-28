@@ -71,3 +71,21 @@ def test_refused(made, tmp_path):
     for name, target in (("dok.pdf", "pdf"), ("excel.xlsx", "excel"), ("kunci.pdf", "images"), ("buku.epub", "excel")):
         with pytest.raises(ConvertError):
             targets.make(made / name, target, tmp_path / name)
+
+
+def test_combine_keeps_the_order(made, tmp_path):
+    from PIL import Image
+    Image.new("RGB", (300, 200), "purple").save(tmp_path / "p.png")
+    (tmp_path / "t.txt").write_text("Second file")
+    parts = [(made / "dok.pdf", "Bab.pdf"), (tmp_path / "t.txt", "t.txt"), (tmp_path / "p.png", "Foto.png"), (made / "dok.pdf", "Lagi.pdf")]
+    assert targets.combine(parts, tmp_path / "o") == [] and [f.name for f in (tmp_path / "o").iterdir()] == ["result.pdf"]
+    with pymupdf.open(tmp_path / "o/result.pdf") as d:
+        assert d.page_count == 6 and "Second file" in d[2].get_text() and len(d[3].get_images()) == 1
+        assert [t[1:] for t in d.get_toc()] == [["Bab", 1], ["t", 3], ["Foto", 4], ["Lagi", 5]]
+
+
+def test_combine_names_the_file_that_fails(made, tmp_path):
+    (tmp_path / "bad.pdf").write_bytes(b"not a pdf at all")
+    for bad in (made / "kunci.pdf", tmp_path / "bad.pdf"):
+        with pytest.raises(ConvertError, match=f"^{bad.name}: "):
+            targets.combine([(made / "dok.pdf", "dok.pdf"), (bad, bad.name)], tmp_path / "o")

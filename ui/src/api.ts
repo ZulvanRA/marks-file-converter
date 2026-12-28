@@ -8,6 +8,8 @@ export type Mark = MarkSummary & {
 }
 export type Conversion = {
   id: string; name: string; size: number; folder: string; message: string; mark: string | null; target: Target
+  /** How many files go into this PDF, or 0. */
+  parts: number
   status: 'queued' | 'converting' | 'done' | 'duplicate' | 'failed' | 'stopped'
 }
 export type Target = 'markdown' | 'pdf' | 'excel' | 'images'
@@ -63,6 +65,16 @@ export const upload = (file: File, folder: string, target: Target) => {
   form.append('target', target)
   form.append('file', file, file.name || 'document')
   return request<string>('/api/add', { method: 'POST', body: form })
+}
+
+export const combine = (items: { file?: File; root?: string; path?: string }[], name: string, folder: string) => {
+  const form = new FormData()
+  let files = 0
+  form.append('order', JSON.stringify(items.map((i) => (i.file ? files++ : { root: i.root, path: i.path }))))
+  form.append('name', name)
+  form.append('folder', folder)
+  for (const { file } of items) if (file) form.append('file', file, file.name || 'document')
+  return request<string>('/api/combine', { method: 'POST', body: form })
 }
 
 export const folderUrl = (path: string) => path.split('/').map(encodeURIComponent).join('/')
