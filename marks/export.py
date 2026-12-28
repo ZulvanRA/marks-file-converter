@@ -32,7 +32,10 @@ def page(library, title, body):
             return f'src="data:{mime};base64,{base64.b64encode(file.read_bytes()).decode()}"'
         except (LibraryError, OSError):
             return 'src=""'
-    body = re.sub(r'src="/files/([^"]*)"', inline, body)
+    return wrap(title, re.sub(r'src="/files/([^"]*)"', inline, body))
+
+
+def wrap(title, body):
     return ('<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
             "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data:; "
             "style-src 'unsafe-inline'\">"
@@ -55,6 +58,10 @@ def export(library, title, body, target, kind):
         except OSError as e:
             raise LibraryError(f"The file could not be saved: {e.strerror or e}") from e
         return
+    print_pdf(text, target)
+
+
+def print_pdf(text, target):
     browser = edge()
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
         source, result = Path(folder) / "page.html", Path(folder) / "page.pdf"

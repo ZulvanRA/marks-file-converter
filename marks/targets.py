@@ -1,0 +1,367 @@
+"""Turn a file into something other than Markdown: a PDF, an Excel workbook, or pictures.
+
+Word, Excel and PowerPoint files are printed by the Office apps of this computer,
+which keeps their layout. Without Office they are printed from their Markdown.
+"""
+import base64
+import html as html_lib
+import io
+import re
+import uuid
+from pathlib import Path
+
+from . import converter
+from .converter import CONVERTERS, OLD_FORMATS, ConvertError
+from .export import print_pdf, wrap
+
+PICTURES = (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff")
+WORD = (".docx", ".docm", ".doc", ".rtf", ".odt")
+EXCEL = (".xlsx", ".xlsm", ".xls", ".xlsb", ".ods")
+POWERPOINT = (".pptx", ".ppt", ".odp")
+READABLE = {*CONVERTERS, *OLD_FORMATS}
+CODE = (".json", ".xml", ".yaml", ".yml")
+TARGETS = {
+    "markdown": sorted(CONVERTERS),
+    "pdf": sorted(READABLE - {".pdf"}),
+    "excel": sorted({*CONVERTERS, ".xlsb", ".ods"} - {".xlsx", ".xlsm", ".txt", ".log", *CODE}),
+    "images": sorted(READABLE - {".png"}),
+}
+
+
+def make(path, target, out, progress=lambda text: None, helper=lambda pid: None):
+    """Write the result into the folder `out`; returns notes for the user."""
+    path, out = Path(path), Path(out)
+    suffix = path.suffix.lower()
+    if suffix not in TARGETS[target]:
+        raise ConvertError(f"Marks cannot turn {suffix or 'this'} files into {'an Excel file' if target == 'excel' else target}.")
+    converter.check(path)
+    out.mkdir(parents=True, exist_ok=True)
+    try:
+        if target == "excel":
+            return to_excel(path, out / "result.xlsx", progress, helper)
+        if target == "pdf":
+            return to_pdf(path, out / "result.pdf", progress, helper)
+        return to_images(path, out, progress, helper)
+    except (ConvertError, MemoryError):
+        raise
+    except PermissionError:
+        raise ConvertError("The file could not be opened. Another program may be using it.")
+    except Exception as e:
+        raise ConvertError(f"The file could not be converted. ({type(e).__name__}: {e})") from e
+
+
+# ---- PDF
+
+def to_pdf(path, target, progress, helper):
+    suffix = path.suffix.lower()
+    if suffix in PICTURES:
+        target.write_bytes(pictures_to_pdf(path))
+        return []
+    if suffix == ".epub":
+        import pymupdf
+        with pymupdf.open(path) as book:
+            book.layout(width=595, height=842, fontsize=12)
+            target.write_bytes(book.convert_to_pdf())
+        return []
+    notes = []
+    for types, name, run in ((WORD, "Word", word), (EXCEL, "Excel", excel_pdf), (POWERPOINT, "PowerPoint", powerpoint)):
+        if suffix in types:
+            progress(f"Opening in Microsoft {name}")
+            problem = with_office(name, run, path, target, helper)
+            if not problem:
+                return []
+            if suffix in OLD_FORMATS:
+                raise ConvertError(f"Microsoft {name} could not open this file. {problem}")
+            notes = [f"Made without Microsoft {name}, so the layout is simpler than in the original."]
+    progress("Making the PDF")
+    if suffix in (".html", ".htm", ".xhtml"):
+        print_pdf(safe_html(converter.decode(path.read_bytes(), converter.Document("files"))), target)
+        return notes
+    if suffix in (".txt", ".log"):
+        text = converter.decode(path.read_bytes(), converter.Document("files"))
+        print_pdf(wrap(path.stem, f"<pre>{html_lib.escape(text)}</pre>"), target)
+        return notes
+    doc = converter.convert(path, "files", progress)
+    print_pdf(wrap(path.stem, markdown_to_html(doc)), target)
+    return notes + doc.warnings
+
+
+def markdown_to_html(doc):
+    from markdown_it import MarkdownIt
+    body = clean(MarkdownIt("commonmark", {"html": True}).enable(["table", "strikethrough"]).render(doc.markdown))
+    for picture in body.find_all("img"):
+        data = doc.images.get(str(picture.get("src", "")).removeprefix("files/"))
+        if data is None:
+            picture.decompose()
+        else:
+            kind = {"jpg": "jpeg", "svg": "svg+xml"}.get(picture["src"].rsplit(".", 1)[-1].lower(), picture["src"].rsplit(".", 1)[-1].lower())
+            picture["src"] = f"data:image/{kind};base64,{base64.b64encode(data).decode()}"
+    return str(body)
+
+
+def clean(html):
+    """Without anything that runs, loads or redirects."""
+    from bs4 import BeautifulSoup
+    soup = BeautifulSoup(html, "lxml")
+    for tag in soup(["script", "iframe", "frame", "object", "embed", "meta", "base", "link", "form", "noscript"]):
+        tag.unwrap() if tag.name == "form" else tag.decompose()
+    return soup
+
+
+def safe_html(html):
+    soup = clean(html)
+    head = soup.head or soup.new_tag("head")
+    if soup.html and not soup.head:
+        soup.html.insert(0, head)
+    head.insert(0, soup.new_tag("meta", attrs={
+        "http-equiv": "Content-Security-Policy", "content": "default-src 'none'; img-src data:; style-src 'unsafe-inline'"}))
+    head.insert(0, soup.new_tag("meta", attrs={"charset": "utf-8"}))
+    return "<!doctype html>" + str(soup)
+
+
+def pictures_to_pdf(path):
+    """One page per picture, not larger than A4."""
+    import pymupdf
+    from PIL import Image, ImageOps, ImageSequence
+    with Image.open(path) as image, pymupdf.open() as pdf:
+        plain = image.format == "JPEG" and image.mode in ("RGB", "L") and image.getexif().get(274, 1) == 1
+        for frame in [image] if plain else ImageSequence.Iterator(image):
+            if plain:
+                size, data = image.size, Path(path).read_bytes()        # the photo itself, without loss
+            else:
+                frame = ImageOps.exif_transpose(frame).convert("RGBA")
+                flat = Image.new("RGB", frame.size, "white")
+                flat.paste(frame, mask=frame.getchannel("A"))
+                buffer = io.BytesIO()
+                flat.save(buffer, "PNG")
+                size, data = flat.size, buffer.getvalue()
+            scale = min(0.75, 842 / max(size), 595 / min(size))
+            page = pdf.new_page(width=max(size[0] * scale, 8), height=max(size[1] * scale, 8))
+            page.insert_image(page.rect, stream=data)
+        return pdf.tobytes(deflate=True)
+
+
+# ---- Microsoft Office
+
+def with_office(name, run, path, target, helper):
+    """Returns what went wrong, or None."""
+    import pythoncom
+    pythoncom.CoInitialize()
+    try:
+        run(str(path), str(target), helper)
+        return None if target.is_file() and target.stat().st_size else "It made no PDF."
+    except pythoncom.com_error as e:
+        target.unlink(missing_ok=True)
+        return (e.excepinfo and e.excepinfo[2]) or "It may not be installed."
+    finally:
+        pythoncom.CoUninitialize()
+
+
+def start(name):
+    from win32com.client import DispatchEx
+    app = DispatchEx(f"{name}.Application")
+    app.AutomationSecurity = 3                   # never run macros
+    return app
+
+
+def process_of(window):
+    import win32process
+    return win32process.GetWindowThreadProcessId(window)[1]
+
+
+def word(path, target, helper):
+    import win32gui
+    app = start("Word")
+    try:
+        app.DisplayAlerts = 0
+        # Word does not tell its window, so give it a title to look for. The
+        # process is needed to end this Word, and no other, when the user stops.
+        app.Caption = title = uuid.uuid4().hex
+        found = []
+        win32gui.EnumWindows(lambda h, _: found.append(h) if title in win32gui.GetWindowText(h) else None, None)
+        if found:
+            helper(process_of(found[0]))
+        # A wrong password makes a locked file fail instead of asking for one.
+        doc = app.Documents.Open(path, False, True, False, "-", "-", False, "-", "-", 0, 0, False)
+        doc.ExportAsFixedFormat(target, 17)
+        doc.Close(0)
+    finally:
+        app.Quit(0)
+        helper(None)
+
+
+def open_workbook(app, path):
+    app.DisplayAlerts = False
+    app.AskToUpdateLinks = False
+    app.EnableEvents = False
+    return app.Workbooks.Open(path, 0, True, 5, "-", "-", True)
+
+
+def excel_pdf(path, target, helper):
+    app = start("Excel")
+    try:
+        helper(process_of(app.Hwnd))
+        book = open_workbook(app, path)
+        for sheet in book.Worksheets:
+            try:                                 # wide sheets: all columns on one page
+                sheet.PageSetup.Zoom = False
+                sheet.PageSetup.FitToPagesWide = 1
+                sheet.PageSetup.FitToPagesTall = False
+                if sheet.UsedRange.Width > 520:
+                    sheet.PageSetup.Orientation = 2
+            except Exception:                    # needs a printer; the sheet prints as it is
+                break
+        book.ExportAsFixedFormat(0, target)
+        book.Close(False)
+    finally:
+        app.Quit()
+        helper(None)
+
+
+def excel_resave(path, target, helper):
+    app = start("Excel")
+    try:
+        helper(process_of(app.Hwnd))
+        book = open_workbook(app, path)
+        book.SaveAs(target, 51)
+        book.Close(False)
+    finally:
+        app.Quit()
+        helper(None)
+
+
+def powerpoint(path, target, helper):
+    """PowerPoint has one process, which may be the one the user works in. So it is
+    never ended by force: it closes by itself when Marks lets go of it."""
+    import pythoncom
+    import win32com.client
+    import win32event
+    turn = win32event.CreateMutex(None, False, "Local\\MarksPowerPoint")     # a preview may use it as well
+    win32event.WaitForSingleObject(turn, 120_000)
+    try:
+        _powerpoint(path, target, helper, pythoncom, win32com.client)
+    finally:
+        win32event.ReleaseMutex(turn)
+
+
+def _powerpoint(path, target, helper, pythoncom, client):
+    try:
+        client.GetActiveObject("PowerPoint.Application")
+        mine = False
+    except pythoncom.com_error:
+        mine = True
+    app = client.DispatchEx("PowerPoint.Application")
+    security = app.AutomationSecurity
+    try:
+        app.AutomationSecurity = 3
+        show = app.Presentations.Open(path, True, False, False)
+        show.SaveAs(target, 32)
+        show.Close()
+    finally:
+        app.AutomationSecurity = security
+        if mine and not app.Presentations.Count:
+            app.Quit()
+
+
+# ---- Excel
+
+NUMBER = re.compile(r"-?(0|[1-9]\d{0,14})(\.\d+)?")
+
+
+def value(text):
+    """A number only where nobody can read it differently.
+
+    007 and long card numbers stay text. So does 12.750: that is twelve and a
+    bit in English and twelve thousand in Indonesian.
+    """
+    if NUMBER.fullmatch(text) and not re.search(r"\.\d{3}$", text) and len(text) <= 16:
+        return float(text) if "." in text else int(text)
+    return text
+
+
+def to_excel(path, target, progress, helper):
+    if path.suffix.lower() in (".xls", ".xlsb", ".ods"):
+        progress("Opening in Microsoft Excel")
+        problem = with_office("Excel", excel_resave, path, target, helper)
+        if not problem:
+            return []
+        if path.suffix.lower() in OLD_FORMATS:
+            raise ConvertError(f"Microsoft Excel could not open this file. {problem}")
+    from openpyxl import Workbook
+    from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
+    from openpyxl.styles import Alignment, Font
+    from openpyxl.utils import get_column_letter
+    doc = converter.convert(path, "files", progress)
+    progress("Collecting the tables")
+    book, notes, names, title = Workbook(), doc.warnings, set(), ""
+    book.remove(book.active)
+    from markdown_it import MarkdownIt
+    soup = clean(MarkdownIt("commonmark", {"html": True}).enable("table").render(doc.markdown))
+    for tag in soup.find_all(["h1", "h2", "h3", "h4", "h5", "h6", "table"]):
+        if tag.name != "table":
+            title = tag.get_text(" ", strip=True)
+            continue
+        for br in tag.find_all("br"):
+            br.replace_with("\n")
+        rows = [[ILLEGAL_CHARACTERS_RE.sub("", c.get_text()).strip() for c in row.find_all(["th", "td"])] for row in tag.find_all("tr")]
+        if not any(any(r) for r in rows):
+            continue
+        base = re.sub(r"[\[\]:*?/\\]", " ", title).strip(" '")[:27] or f"Table {len(names) + 1}"
+        name, n = base, 1
+        while name.lower() in names or name.lower() == "history":
+            n += 1
+            name = f"{base} {n}"
+        names.add(name.lower())
+        sheet = book.create_sheet(name)
+        widths = {}
+        for y, row in enumerate(rows, 1):
+            for x, text in enumerate(row, 1):
+                if len(text) > 32767:
+                    text, note = text[:32767], "Very long cells were cut, because Excel allows 32,767 characters."
+                    notes.append(note) if note not in notes else None
+                cell = sheet.cell(y, x)
+                cell.value = found = value(text) if text else None
+                if isinstance(found, str):
+                    cell.data_type = "s"         # text that starts with = is not a formula
+                if y == 1:
+                    cell.font = Font(bold=True)
+                if "\n" in text:
+                    cell.alignment = Alignment(wrap_text=True, vertical="top")
+                widths[x] = max(widths.get(x, 0), *(len(line) for line in text.split("\n")))
+        for x, width in widths.items():
+            sheet.column_dimensions[get_column_letter(x)].width = min(max(width + 2, 8), 60)
+        sheet.freeze_panes = "A2"
+    if not names:
+        raise ConvertError("No tables were found in this file, so there is nothing to put in Excel.")
+    book.save(target)
+    return notes
+
+
+# ---- pictures
+
+def to_images(path, out, progress, helper):
+    import pymupdf
+    if path.suffix.lower() in PICTURES:
+        from PIL import Image, ImageOps, ImageSequence
+        with Image.open(path) as image:
+            for n, frame in enumerate(ImageSequence.Iterator(image), 1):
+                frame = ImageOps.exif_transpose(frame)
+                (frame if frame.mode in ("RGB", "RGBA", "L", "LA", "P") else frame.convert("RGB")).save(out / f"{n}.png")
+        return []
+    source, notes = path, []
+    if path.suffix.lower() != ".pdf":
+        source = out / "pages.pdf"
+        notes = to_pdf(path, source, progress, helper)
+    try:
+        with pymupdf.open(source) as pdf:
+            if pdf.needs_pass:
+                raise ConvertError("This PDF is locked with a password. Remove the password, then add it again.")
+            if not pdf.page_count:
+                raise ConvertError("This PDF has no pages.")
+            for n, page in enumerate(pdf, 1):
+                progress(f"Drawing page {n} of {pdf.page_count}")
+                page.get_pixmap(dpi=converter.fit_dpi(page, 200, 4000), alpha=False).save(out / f"{n}.png")
+    finally:
+        if source != path:
+            source.unlink(missing_ok=True)
+    return notes

@@ -1,11 +1,11 @@
 # Marks
 
-Marks turns documents into Markdown and keeps the results in one place to read, check, correct and reuse.
+Marks turns documents into Markdown and other types, and keeps the results in one place to read, check, correct and reuse.
 
 ## Language
 
 **Library**:
-The user's collection of all **Marks**, kept in one ordinary folder on their computer.
+The user's collection of all **Marks** and other converted documents, kept in one ordinary folder on their computer.
 _Avoid_: Workspace, vault, database
 
 **Mark**:
@@ -17,12 +17,16 @@ The document a **Mark** was made from, exactly as the user supplied it. Marks ne
 _Avoid_: Source, input, attachment
 
 **Conversion**:
-One attempt to turn an **Original** into a **Mark**. It ends as done, done with **Review Items**, failed, or stopped.
+One attempt to turn an **Original** into its **Target**. It ends as done, failed, or stopped.
 _Avoid_: Import, job, task
 
-**Review Item**:
-Something in a **Mark** that may be wrong or missing and that a person should compare with the **Original**, such as a page read from a scan.
-_Avoid_: Warning, error, issue
+**Target**:
+The type a **Conversion** makes: Markdown, PDF, Excel or Images. Only Markdown makes a **Mark**.
+_Avoid_: Output format, export type
+
+**Viewed Folder**:
+A folder outside the **Library** that the user looks into. Marks shows its documents and never changes them.
+_Avoid_: Import, watched folder, workspace
 
 **Correction**:
 A change the user makes to the text of a **Mark** after its **Conversion**.

@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ActionsContext, folderName, type Actions, type Ask, type View } from './actions'
-import { droppedFiles, errorText, get, isActive, plural, post, upload, type AppState, type Conversion, type MarkSummary } from './api'
+import { ActionsContext, folderName, viewOf, type Actions, type Ask, type View } from './actions'
+import { droppedFiles, errorText, get, isActive, plural, post, TARGET_NAMES, upload, type AppState, type Conversion, type MarkSummary, type Target } from './api'
 import { Dialogs } from './Dialogs'
-import { Home } from './Home'
+import { Home, iconType } from './Home'
 import { ListPage } from './MarkList'
-import { Mascot } from './Mascot'
+import { Mascot, toneOf } from './Mascot'
+import { OutsidePage } from './Outside'
 import { Palette } from './Palette'
 import { Reader } from './Reader'
 import { Sidebar } from './Sidebar'
 import { Toasts, useToast } from './Toasts'
 import { Tray } from './Tray'
+import { FileView } from './Viewer'
 
 export default function App() {
   return <Toasts><Marks /></Toasts>
@@ -47,6 +49,11 @@ function Marks() {
     if (!guard.current?.(move)) move()
   }, [])
 
+  const set = useCallback((values: Partial<AppState['settings']>) => {
+    setState((s) => (s ? { ...s, settings: { ...s.settings, ...values } } : s))
+    post('/api/settings', values).catch((e) => toast(errorText(e), 'danger'))
+  }, [toast])
+
   // ---- conversions
   const poll = useCallback(async () => {
     const before = now.current.state?.conversions ?? []
@@ -58,7 +65,7 @@ function Marks() {
     const single = list.find((c) => c.id === alone.current)
     if (single && !isActive(single)) {
       alone.current = null
-      if (single.status === 'done' && single.mark && now.current.view.name === 'home') setView({ name: 'mark', id: single.mark })
+      if (single.status === 'done' && single.mark && now.current.view.name === 'home') setView(viewOf(single.mark))
     }
   }, [refresh])
   const working = !!state?.conversions.some(isActive)
@@ -73,12 +80,12 @@ function Marks() {
     if (!state || !list.length) return
     const hidden = (f: File) => f.name.startsWith('~$') || f.name.startsWith('.') || /^(thumbs\.db|desktop\.ini)$/i.test(f.name)
     const wanted = list.filter((f) => !hidden(f))
-    const known = wanted.length > 1 ? wanted.filter((f) => state.types.some((t) => f.name.toLowerCase().endsWith(t))) : wanted
-    if (known.length < wanted.length) toast(`${plural(wanted.length - known.length, 'file')} skipped because Marks cannot read that type`, 'danger')
-    const target = view.name === 'folder' ? view.folder : view.name === 'mark' ? state.marks.find((m) => m.id === view.id)?.folder ?? '' : ''
+    const known = wanted.length > 1 ? wanted.filter((f) => state.targets[state.settings.target].some((t) => f.name.toLowerCase().endsWith(t))) : wanted
+    if (known.length < wanted.length) toast(`${plural(wanted.length - known.length, 'file')} skipped because Marks cannot turn that type into ${TARGET_NAMES[state.settings.target]}`, 'danger')
+    const target = view.name === 'folder' ? view.folder : view.name === 'mark' ? state.marks.find((m) => m.id === view.id)?.folder ?? '' : view.name === 'file' && !view.root ? view.path.split('/').slice(0, -1).join('/') : ''
     for (const file of known) {
       try {
-        const id = await upload(file, target)
+        const id = await upload(file, target, state.settings.target)
         alone.current = known.length === 1 ? id : null
       } catch (e) { toast(`${file.name}: ${errorText(e)}`, 'danger') }
       await poll()
@@ -107,13 +114,14 @@ function Marks() {
     }
     const keys = (e: KeyboardEvent) => {
       if (e.ctrlKey && e.key.toLowerCase() === 'k') { e.preventDefault(); if (!document.querySelector('dialog[open]')) setPalette(true) }
+      if (e.ctrlKey && e.key.toLowerCase() === 'b') { e.preventDefault(); const s = now.current.state; if (s) set({ sidebar: !s.settings.sidebar }) }
       if (e.ctrlKey && e.key.toLowerCase() === 'o') { e.preventDefault(); files.current?.click() }
     }
     const list: [string, EventListener][] = [['dragenter', enter as EventListener], ['dragleave', leave as EventListener],
       ['dragover', over as EventListener], ['drop', drop as EventListener], ['paste', paste as EventListener], ['keydown', keys as EventListener]]
     list.forEach(([n, f]) => addEventListener(n, f))
     return () => list.forEach(([n, f]) => removeEventListener(n, f))
-  }, [add, toast])
+  }, [add, toast, set])
 
   // ---- theme
   const theme = state?.settings.theme ?? 'system'
@@ -125,33 +133,48 @@ function Marks() {
     return () => media.removeEventListener('change', apply)
   }, [theme])
 
+  const viewFolder = useCallback(async () => {
+    try {
+      const { root } = await post<{ root: string | null }>('/api/view/open')
+      if (!root) return
+      await refresh()
+      go({ name: 'outside', root, path: '' })
+    } catch (e) { toast(errorText(e), 'danger') }
+  }, [refresh, go, toast])
+  const convert = useCallback(async (root: string, path: string, target: Target) => {
+    try { await post('/api/convert', { root, path, target }) } catch (e) { toast(errorText(e), 'danger') }
+    await poll()
+  }, [poll, toast])
   const favorite = useCallback(async (m: MarkSummary) => {
     try { await post('/api/mark/favorite', { id: m.id, value: !m.favorite }); await refresh() } catch (e) { toast(errorText(e), 'danger') }
   }, [refresh, toast])
   const closePalette = useCallback(() => setPalette(false), [])
   const actions = useMemo<Actions | null>(() => state && {
-    state, view, go, ask: setAsk, refresh, add, favorite, guard,
+    state, view, go, ask: setAsk, refresh, add, favorite, guard, set, viewFolder: () => void viewFolder(), convert: (r, p, t) => void convert(r, p, t),
     pick: () => files.current?.click(), search: () => setPalette(true),
-  }, [state, view, go, refresh, add, favorite])
+  }, [state, view, go, refresh, add, favorite, set, viewFolder, convert])
 
   if (!actions || !state) return problem
     ? <div className="nothing"><Mascot size={112} mood="sad" /><h2>Marks could not start</h2><p>{problem}</p></div> : null
-  const target = view.name === 'folder' ? folderName(view.folder) : 'your Library'
+  const target = state.settings.target
+  const place = view.name === 'folder' && view.folder ? ` in ${folderName(view.folder)}` : ''
   const chosen = (e: React.ChangeEvent<HTMLInputElement>) => { void add([...(e.target.files ?? [])]); e.target.value = '' }
   return (
     <ActionsContext.Provider value={actions}>
-      <div className="app">
+      <div className="app" data-wide={state.settings.sidebar || undefined}>
         <Sidebar />
         <main>
           {view.name === 'home' ? <Home dragging={dragging} pickFolder={() => folder.current?.click()} />
-            : view.name === 'mark' ? <Reader key={view.id} id={view.id} find={view.find} /> : <ListPage />}
+            : view.name === 'mark' ? <Reader key={view.id} id={view.id} find={view.find} />
+            : view.name === 'file' ? <FileView key={view.root + view.path} root={view.root} path={view.path} />
+            : view.name === 'outside' ? <OutsidePage root={view.root} path={view.path} /> : <ListPage />}
         </main>
       </div>
-      {dragging && view.name !== 'home' && <div className="drop"><Mascot size={140} mood="wide" /><strong>Drop to add to {target}</strong></div>}
+      {dragging && view.name !== 'home' && <div className="drop"><Mascot size={140} mood="wide" tone={toneOf(iconType(target))} /><strong>Drop to turn into {TARGET_NAMES[target]}{place}</strong></div>}
       <Tray poll={() => void poll()} />
       {palette && <Palette close={closePalette} />}
       <Dialogs ask={ask} close={() => setAsk(null)} />
-      <input ref={files} type="file" multiple hidden accept={state.types.join(',')} onChange={chosen} />
+      <input ref={files} type="file" multiple hidden accept={state.targets[target].join(',')} onChange={chosen} />
       <input ref={(el) => { folder.current = el; el?.setAttribute('webkitdirectory', '') }} type="file" hidden onChange={chosen} />
     </ActionsContext.Provider>
   )

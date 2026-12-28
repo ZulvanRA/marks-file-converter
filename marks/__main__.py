@@ -58,7 +58,7 @@ def main():
             while True:
                 time.sleep(3600)
         except KeyboardInterrupt:
-            service.conversions.close()
+            service.close()
         return
     if already_open():
         return
@@ -78,7 +78,7 @@ def main():
                 "Close Marks?", "Some files are still being converted. If you close Marks, they are not added.")
     window.events.closing += closing
     webview.start(icon=str(Path(__file__).parent / "marks.ico"))
-    service.conversions.close()
+    service.close()
 
 
 def prefers_dark():

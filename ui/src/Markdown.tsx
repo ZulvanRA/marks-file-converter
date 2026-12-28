@@ -5,7 +5,7 @@ import rehypeSanitize, { defaultSchema } from 'rehype-sanitize'
 import remarkGfm from 'remark-gfm'
 import { ImageOff } from 'lucide-react'
 import { Button } from '@/components/ui/button-clean'
-import { folderUrl, post } from './api'
+import { post } from './api'
 
 // Raw HTML is parsed first and cleaned last, so nothing in a document can run.
 const schema = { ...defaultSchema, tagNames: [...(defaultSchema.tagNames ?? []), 'u', 'mark'] }
@@ -83,8 +83,8 @@ const Part = memo(function Part({ chunk, components, full, find, onRows }: PartP
 })
 
 /** Shows Markdown. `onDrawn` is called whenever more of a long document is on the page. */
-export function Markdown({ text, folder, onDrawn, find = '', full = false }: {
-  text: string; folder: string; onDrawn?: () => void; find?: string; full?: boolean
+export function Markdown({ text, base, onDrawn, find = '', full = false }: {
+  text: string; base: string; onDrawn?: () => void; find?: string; full?: boolean
 }) {
   const chunks = useMemo(() => split(text), [text])
   const [count, setCount] = useState(full ? Infinity : 12)
@@ -108,10 +108,10 @@ export function Markdown({ text, folder, onDrawn, find = '', full = false }: {
     img: ({ node: _, src = '', alt = '' }) => {
       if (!src || /^[a-z][a-z+.-]*:|^\/\//i.test(String(src)))
         return <span className="md-no-image"><ImageOff size={14} aria-hidden />{alt || 'Picture from the web'} (not loaded)</span>
-      return <img src={`/files/${folder ? `${folderUrl(folder)}/` : ''}${src}`} alt={alt} loading="lazy" />
+      return <img src={base + src} alt={alt} loading="lazy" />
     },
     table: ({ node: _, ...rest }) => <div className="md-table" tabIndex={0} role="region" aria-label="Table"><table {...rest} /></div>,
-  }), [folder])
+  }), [base])
 
   return (
     <div className="md">

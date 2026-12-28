@@ -3,8 +3,8 @@ import { ChevronDown, ChevronUp, CircleAlert, CircleCheck, CircleSlash, Clock, C
 import { Button } from '@/components/ui/button-clean'
 import { IconButton } from '@/components/ui/icon-button-clean'
 import { Spinner } from '@/components/ui/spinner-clean'
-import { useActions } from './actions'
-import { errorText, isActive, plural, post, type Conversion } from './api'
+import { useActions, viewOf } from './actions'
+import { errorText, isActive, plural, post, TARGET_NAMES, type Conversion } from './api'
 import { Mascot } from './Mascot'
 import { useToast } from './Toasts'
 
@@ -33,7 +33,7 @@ export function Tray({ poll }: { poll: () => void }) {
   const title = active.length ? `Converting ${plural(active.length, 'file')}`
     : failed ? `${plural(failed, 'file')} could not be converted` : `${plural(items.length, 'file')} finished`
   const line = (i: Conversion) =>
-    i.status === 'queued' ? 'Waiting' : i.status === 'done' ? i.message || 'Added to your Library' : i.message
+    i.status === 'queued' ? `Waiting to become ${TARGET_NAMES[i.target]}` : i.status === 'done' ? i.message || `${i.target === 'images' ? 'Pictures' : TARGET_NAMES[i.target]} added to your Library` : i.message
   return (
     <section className="tray" aria-label="Conversions">
       <header>
@@ -49,7 +49,7 @@ export function Tray({ poll }: { poll: () => void }) {
           {isActive(i) && <Button size="sm" variant="ghost" onClick={() => act('stop', { id: i.id })}>Stop</Button>}
           {i.status === 'duplicate' && <Button size="sm" variant="ghost" onClick={() => act('retry', { id: i.id })}>Add anyway</Button>}
           {i.status === 'stopped' && <Button size="sm" variant="ghost" onClick={() => act('retry', { id: i.id })}>Convert</Button>}
-          {i.mark && <Button size="sm" variant="secondary" onClick={() => go({ name: 'mark', id: i.mark! })}>Open</Button>}
+          {i.mark && <Button size="sm" variant="secondary" onClick={() => go(viewOf(i.mark!))}>Open</Button>}
         </li>))}</ul>}
     </section>
   )

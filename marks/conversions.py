@@ -1,34 +1,16 @@
-"""The queue of Conversions. They run in a second process, so that a slow or
-crashing document never blocks the window and can be stopped at any time."""
+"""The queue of Conversions."""
 import hashlib
-import multiprocessing
 import shutil
 import threading
 import time
 import uuid
 from pathlib import Path
 
-from .library import ASSETS, LibraryError
+from .engine import Engine, Stopped
+from .library import LibraryError
+from .targets import TARGETS
 
-IDLE_SECONDS = 120                 # then the process, and the memory of the OCR models, is released
 ACTIVE = ("queued", "converting")
-
-
-def worker(connection):
-    """Runs in the second process."""
-    from . import converter
-    while True:
-        try:
-            path = connection.recv()
-        except (EOFError, OSError):
-            return
-        try:
-            doc = converter.convert(path, ASSETS, lambda text: connection.send(("progress", text)))
-            connection.send(("done", doc.markdown, doc.images, doc.reviews))
-        except converter.ConvertError as e:
-            connection.send(("failed", str(e)))
-        except MemoryError:
-            connection.send(("failed", "There is not enough memory to read this file."))
 
 
 class Conversions:
@@ -37,12 +19,14 @@ class Conversions:
         self.incoming = Path(incoming)
         shutil.rmtree(self.incoming, ignore_errors=True)
         self.items, self.lock, self.wake = {}, threading.RLock(), threading.Event()
-        self.process = self.pipe = None
+        self.engine = Engine()
         threading.Thread(target=self._run, daemon=True).start()
 
     # ---- called by the window
 
-    def add(self, name, stream, folder="", force=False):
+    def add(self, name, stream, folder="", target="markdown", force=False):
+        if target not in TARGETS:
+            raise LibraryError("Marks cannot make that type of file.")
         key = uuid.uuid4().hex
         name = Path(name.replace("\\", "/")).name or "document"
         place = self.incoming / key
@@ -53,7 +37,8 @@ class Conversions:
                 out.write(chunk)
                 digest.update(chunk)
                 size += len(chunk)
-        self._put(key, name=name, folder=folder, file=file, digest=digest.hexdigest(), size=size, force=force)
+        self._put(key, name=name, folder=folder, file=file, digest=digest.hexdigest(), size=size, force=force,
+                  target=target)
         return key
 
     def again(self, mark):
@@ -66,7 +51,7 @@ class Conversions:
         file = place / f"file{original.suffix.lower()}"
         shutil.copyfile(original, file)
         self._put(key, name=info["originalName"] or info["name"], folder=info["folder"], file=file, digest="",
-                  size=file.stat().st_size, force=True, replaces=mark)
+                  size=file.stat().st_size, force=True, replaces=mark, target="markdown")
         return key
 
     def _put(self, key, **item):
@@ -77,7 +62,7 @@ class Conversions:
 
     def list(self):
         with self.lock:
-            shown = ("id", "name", "size", "folder", "status", "message", "mark")
+            shown = ("id", "name", "size", "folder", "status", "message", "mark", "target")
             return [{k: item[k] for k in shown} for item in self.items.values()]
 
     def stop(self, key):
@@ -110,7 +95,7 @@ class Conversions:
             return any(i["status"] in ACTIVE for i in self.items.values())
 
     def close(self):
-        self._stop_process()
+        self.engine.close()
         shutil.rmtree(self.incoming, ignore_errors=True)
 
     # ---- the queue
@@ -130,74 +115,33 @@ class Conversions:
                 else:
                     self.wake.clear()
             if not item:
-                if not self.wake.wait(IDLE_SECONDS):
-                    self._stop_process()
-                    self.wake.wait()
+                self.wake.wait()
                 continue
             try:
                 self._convert(item)
+            except Stopped:
+                self._finish(item, "stopped", "Stopped")
             except LibraryError as e:
                 self._finish(item, "failed", str(e))
             except Exception as e:
-                self._stop_process()
                 self._finish(item, "failed", f"Something went wrong: {type(e).__name__}: {e}")
 
     def _convert(self, item):
-        if not item["force"]:
+        markdown = item["target"] == "markdown"
+        if markdown and not item["force"]:
             existing = self.library().find_original(item["digest"])
             if existing:
                 self._finish(item, "duplicate", "Already in your Library", existing)
                 return
-        self._start_process()
-        self.pipe.send(str(item["file"]))
-        while True:
-            if item.get("stopping"):
-                self._stop_process()
-                self._finish(item, "stopped", "Stopped")
-                return
-            if not self.pipe.poll(0.1):
-                if not self.process.is_alive():
-                    self._stop_process()
-                    self._finish(item, "failed", "The converter closed unexpectedly on this file.")
-                    return
-                continue
-            try:
-                kind, *data = self.pipe.recv()
-            except (EOFError, OSError):
-                self._stop_process()
-                self._finish(item, "failed", "The converter closed unexpectedly on this file.")
-                return
-            if kind == "progress":
-                item["message"] = data[0]
-            elif kind == "failed":
-                self._finish(item, "failed", data[0])
-                return
-            else:
-                self._save(item, *data)
-                return
-
-    def _save(self, item, markdown, images, reviews):
-        library = self.library()
-        if item["replaces"]:
-            mark = library.replace(item["replaces"], markdown, images, reviews)
+        out = item["file"].parent / "out"
+        shutil.rmtree(out, ignore_errors=True)
+        result = self.engine.run(item["file"], item["target"], out, lambda text: item.update(message=text),
+                                 lambda: item.get("stopping"))
+        library, stem = self.library(), Path(item["name"]).stem
+        if not markdown:
+            files = sorted(out.iterdir(), key=lambda f: (len(f.stem), f.stem))
+            self._finish(item, "done", " ".join(result), library.add_files(item["folder"], stem, files))
+        elif item["replaces"]:
+            self._finish(item, "done", "", library.replace(item["replaces"], *result))
         else:
-            mark = library.add(item["folder"], Path(item["name"]).stem, markdown, images, reviews,
-                               item["file"], item["name"], item["digest"])
-        n = len(reviews)
-        self._finish(item, "done", f"{n} {'item' if n == 1 else 'items'} to review" if n else "", mark)
-
-    def _start_process(self):
-        if self.process and self.process.is_alive():
-            return
-        context = multiprocessing.get_context("spawn")
-        self.pipe, other = context.Pipe()
-        self.process = context.Process(target=worker, args=(other,), daemon=True)
-        self.process.start()
-        other.close()
-
-    def _stop_process(self):
-        if self.process:
-            self.process.terminate()
-            self.process.join(5)
-            self.pipe.close()
-        self.process = self.pipe = None
+            self._finish(item, "done", "", library.add(item["folder"], stem, *result, item["file"], item["name"], item["digest"]))

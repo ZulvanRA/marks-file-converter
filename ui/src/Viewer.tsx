@@ -1,0 +1,121 @@
+import { useEffect, useRef, useState, type RefObject } from 'react'
+import { ArrowRightLeft, Ellipsis, ExternalLink } from 'lucide-react'
+import { Button } from '@/components/ui/button-clean'
+import { DropdownMenu, type DropdownMenuItem } from '@/components/ui/dropdown-menu-clean'
+import { IconButton } from '@/components/ui/icon-button-clean'
+import { useActions } from './actions'
+import { errorText, get, post, TARGET_NAMES, type Mark, type Shown, type Target } from './api'
+import { Markdown } from './Markdown'
+import { Mascot, toneOf, TypeIcon } from './Mascot'
+import { useToast } from './Toasts'
+
+const slow = /^(doc|rtf|odt|ppt|odp)/
+
+function useShown(query: Record<string, string> | null) {
+  const [shown, setShown] = useState<Shown | null>(null)
+  const key = query && new URLSearchParams(query).toString()
+  useEffect(() => {
+    let live = true
+    setShown(null)
+    if (!key) return
+    get<Shown>(`/api/view?${key}`).then((d) => live && setShown(d))
+      .catch((e) => live && setShown({ kind: 'none', message: errorText(e) }))
+    return () => { live = false }
+  }, [key])
+  return shown
+}
+
+const Pages = ({ shown, pane, label }: { shown: Extract<Shown, { kind: 'pages' }>; pane?: RefObject<HTMLDivElement | null>; label: string }) => (
+  <div className="original" ref={pane} tabIndex={0} role="region" aria-label={label}>
+    {shown.pages.map(([w, h], i) => (
+      <figure key={i} data-page={i + 1}>
+        <img loading="lazy" style={{ aspectRatio: `${w} / ${h}` }} alt={`Page ${i + 1}`} src={`/page?key=${shown.key}&n=${i + 1}&w=1500`} />
+        {shown.pages.length > 1 && <figcaption>{i + 1}</figcaption>}
+      </figure>
+    ))}
+  </div>
+)
+
+const Waiting = ({ type }: { type: string }) => (
+  <div className="original-none" role="status"><Mascot size={84} mood="working" tone={toneOf(type)} />
+    <p>{slow.test(type) ? 'Opening with Microsoft Office. This can take a few seconds.' : 'Opening'}</p></div>
+)
+
+/** The Original beside its Markdown. */
+export function Original({ mark, pane }: { mark: Mark; pane: RefObject<HTMLDivElement | null> }) {
+  const toast = useToast()
+  const shown = useShown(mark.original ? { original: mark.id } : null)
+  const type = mark.original?.split('.').pop() ?? ''
+  if (!mark.original)
+    return <div className="original-none"><Mascot size={84} /><p>This document was not converted by Marks, so there is no original to compare.</p></div>
+  if (!shown) return <Waiting type={type} />
+  if (shown.kind === 'pages') return <Pages shown={shown} pane={pane} label="Original document" />
+  return (
+    <div className="original-none">
+      <Mascot size={84} tone={toneOf(type)} />
+      <p>{(shown.kind === 'none' && shown.message) || `Marks cannot show ${type.toUpperCase()} files here. Open the original in its own app to compare.`}</p>
+      <Button variant="secondary" icon={<ExternalLink size={15} />}
+        onClick={() => post('/api/open', { what: 'original', id: mark.id }).catch((e) => toast(errorText(e), 'danger'))}>Open original</Button>
+    </div>
+  )
+}
+
+/** Menu entries that turn a document into the types it can become. */
+export function useTargets() {
+  const { state, convert } = useActions()
+  return (root: string, path: string, type: string): DropdownMenuItem[] =>
+    (Object.keys(TARGET_NAMES) as Target[]).filter((t) => state.targets[t].includes(`.${type}`))
+      .map((t) => ({ label: `Turn into ${TARGET_NAMES[t]}`, logo: <TypeIcon type={t === 'markdown' ? 'md' : t} size={18} />, onSelect: () => convert(root, path, t) }))
+}
+
+/** A document that is not a Mark: in the Library, or in a folder the user looks into. */
+export function FileView({ root, path }: { root: string; path: string }) {
+  const { state, go, ask } = useActions()
+  const toast = useToast()
+  const targets = useTargets()
+  const shown = useShown({ root, path })
+  const scroller = useRef<HTMLDivElement>(null)
+  const parts = path.split('/')
+  const file = parts.pop()!
+  const type = file.split('.').pop()!.toLowerCase()
+  const folder = parts.join('/')
+  const top = root ? state.views.find((v) => v.root === root)?.name ?? 'Folder' : 'Library'
+  const mark = root ? undefined : state.marks.find((m) => m.id === path)
+  const open = (what: 'file' | 'folder') => void post('/api/open', { what, root, path }).catch((e) => toast(errorText(e), 'danger'))
+  return (
+    <div className="reader">
+      <header className="reader-head file-head">
+        <TypeIcon type={type} size={32} />
+        <div className="reader-title">
+          <button type="button" onClick={() => go(root ? { name: 'outside', root, path: folder } : { name: 'folder', folder })}>{[top, ...parts].join(' / ')}</button>
+          <h1 title={file}>{file}</h1>
+        </div>
+        <div className="reader-tools">
+          <DropdownMenu align="end" aria-label="More actions" trigger={({ triggerProps }) => <IconButton label="More actions" icon={<Ellipsis size={16} />} {...triggerProps} />}
+            items={[
+              { label: 'Open in its own app', onSelect: () => open('file') },
+              { label: 'Show in File Explorer', onSelect: () => open('folder') },
+              ...(mark ? [
+                { label: 'Rename', divider: true, onSelect: () => ask({ kind: 'rename', mark }) },
+                { label: 'Move to folder', onSelect: () => ask({ kind: 'move', mark }) },
+                { label: 'Delete', danger: true, divider: true, onSelect: () => ask({ kind: 'delete', mark }) },
+              ] : []),
+            ]} />
+          <DropdownMenu align="end" aria-label="Turn into" items={targets(root, path, type)}
+            trigger={({ triggerProps }) => <Button icon={<ArrowRightLeft size={15} />} {...triggerProps}>Turn into</Button>} />
+        </div>
+      </header>
+      <div className="reader-body">
+        {!shown ? <Waiting type={type} /> : shown.kind === 'pages' ? <Pages shown={shown} label={file} /> : shown.kind === 'markdown' ? (
+          <div className="article" ref={scroller} data-size={state.settings.textSize} tabIndex={0} role="region" aria-label={file}>
+            <Markdown text={shown.text.replace(/^<!-- page \d+ -->\n*/gm, '')} base={shown.base} />
+          </div>
+        ) : (
+          <div className="original-none"><Mascot size={84} mood={shown.message ? 'sad' : 'idle'} tone={toneOf(type)} />
+            <p>{shown.message ?? `Marks cannot show ${type.toUpperCase()} files. Open it in its own app.`}</p>
+            <Button variant="secondary" icon={<ExternalLink size={15} />} onClick={() => open('file')}>Open in its own app</Button></div>
+        )}
+      </div>
+    </div>
+  )
+}

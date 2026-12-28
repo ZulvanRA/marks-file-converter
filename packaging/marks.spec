@@ -5,7 +5,7 @@ from PyInstaller.utils.hooks import collect_all, collect_data_files, copy_metada
 root = Path(SPECPATH).parent
 datas = [(str(root / "marks/ui"), "marks/ui"), (str(root / "marks/marks.ico"), "marks"),
          (str(root / "packaging/THIRD-PARTY.md"), ".")]
-binaries, hidden = [], ["clr"]
+binaries, hidden = [], ["clr", "win32timezone"]
 for package in ("rapidocr", "pymupdf4llm", "pymupdf"):
     d, b, h = collect_all(package)
     datas += d; binaries += b; hidden += h

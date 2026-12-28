@@ -1,15 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Folder, Plus, Search, Settings } from 'lucide-react'
-import { useActions, folderName, type View } from './actions'
+import { Folder, FolderSearch, Plus, Search, Settings } from 'lucide-react'
+import { useActions, folderName, viewOf, type View } from './actions'
 import { get, plural, type MarkSummary } from './api'
-import { Mascot } from './Mascot'
-import { TypeMark } from './MarkList'
+import { Mascot, TypeIcon } from './Mascot'
 
 type Item = { key: string; icon: React.ReactNode; label: string; note?: string; text?: string; run: () => void }
 
 /** Search in every document, or jump to a folder or an action. */
 export function Palette({ close }: { close: () => void }) {
-  const { state, go, pick, ask } = useActions()
+  const { state, go, pick, ask, viewFolder } = useActions()
   const [query, setQuery] = useState('')
   const [found, setFound] = useState<{ query: string; marks: MarkSummary[] }>({ query: '', marks: [] })
   const [at, setAt] = useState(0)
@@ -30,13 +29,14 @@ export function Palette({ close }: { close: () => void }) {
   const items = useMemo<Item[]>(() => {
     const open = (view: View) => () => { close(); go(view) }
     const mark = (m: MarkSummary): Item => ({
-      key: m.id, icon: <TypeMark type={m.type} />, label: m.name, text: m.snippet,
+      key: m.id, icon: <TypeIcon type={m.type} />, label: m.name, text: m.snippet,
       note: m.hits ? plural(m.hits, 'match', 'matches') : m.folder,
-      run: open({ name: 'mark', id: m.id, find: m.hits ? q : undefined }),
+      run: open(viewOf(m.id, m.hits ? q : undefined)),
     })
     if (!q) return [
       ...state.recent.slice(0, 6).flatMap((id) => state.marks.filter((m) => m.id === id)).map(mark),
       { key: '+add', icon: <Plus size={16} />, label: 'Add files', run: () => { close(); pick() } },
+      { key: '+view', icon: <FolderSearch size={16} />, label: 'View a folder', run: () => { close(); viewFolder() } },
       { key: '+set', icon: <Settings size={16} />, label: 'Open settings', run: () => { close(); ask({ kind: 'settings' }) } },
     ]
     return [
@@ -44,7 +44,7 @@ export function Palette({ close }: { close: () => void }) {
       ...state.folders.filter((f) => folderName(f).toLowerCase().includes(q.toLowerCase())).slice(0, 5)
         .map((f): Item => ({ key: `/${f}`, icon: <Folder size={16} />, label: folderName(f), note: 'Folder', run: open({ name: 'folder', folder: f }) })),
     ]
-  }, [q, found, state, go, pick, ask, close])
+  }, [q, found, state, go, pick, ask, viewFolder, close])
 
   useEffect(() => { list.current?.children[at]?.scrollIntoView({ block: 'nearest' }) }, [at])
   const keys = (e: React.KeyboardEvent) => {

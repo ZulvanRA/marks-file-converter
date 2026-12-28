@@ -1,24 +1,33 @@
 export type MarkSummary = {
   id: string; name: string; folder: string; modified: number; created: number | null
-  favorite: boolean; type: string; toReview: number; hits?: number; snippet?: string
+  favorite: boolean; type: string; hits?: number; snippet?: string
 }
-export type ReviewItem = { id: number; page: number | null; message: string; lines: string[]; reviewed: boolean }
 export type Mark = MarkSummary & {
-  text: string; version: string; reviews: ReviewItem[]; corrected: boolean
+  text: string; version: string; notes: string[]; corrected: boolean
   original: string | null; originalName: string | null
 }
 export type Conversion = {
-  id: string; name: string; size: number; folder: string; message: string; mark: string | null
+  id: string; name: string; size: number; folder: string; message: string; mark: string | null; target: Target
   status: 'queued' | 'converting' | 'done' | 'duplicate' | 'failed' | 'stopped'
 }
+export type Target = 'markdown' | 'pdf' | 'excel' | 'images'
 export type Theme = 'system' | 'light' | 'dark'
 export type TextSize = 'small' | 'medium' | 'large'
 export type AppState = {
   folders: string[]; marks: MarkSummary[]; recent: string[]; conversions: Conversion[]
-  version: string; native: boolean; types: string[]
-  settings: { theme: Theme; textSize: TextSize; library: string; synced: boolean }
+  version: string; native: boolean
+  targets: Record<Target, string[]>; views: { root: string; name: string; path: string }[]
+  settings: { theme: Theme; textSize: TextSize; library: string; synced: boolean; sidebar: boolean; target: Target }
 }
-export type OriginalPages = { name: string; pages: [number, number][] }
+export type Shown =
+  | { kind: 'pages'; key: string; pages: [number, number][] }
+  | { kind: 'markdown'; text: string; base: string }
+  | { kind: 'none'; message?: string }
+export type Listing = {
+  root: string; name: string; path: string; other: number
+  folders: { name: string; path: string }[]
+  files: { name: string; path: string; type: string; size: number; modified: number }[]
+}
 
 export class ApiError extends Error {
   status: number
@@ -48,9 +57,10 @@ export const get = <T,>(path: string, query: Record<string, string> = {}) => {
 export const post = <T = unknown,>(path: string, body: unknown = {}) =>
   request<T>(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
 
-export const upload = (file: File, folder: string) => {
+export const upload = (file: File, folder: string, target: Target) => {
   const form = new FormData()
   form.append('folder', folder)
+  form.append('target', target)
   form.append('file', file, file.name || 'document')
   return request<string>('/api/add', { method: 'POST', body: form })
 }
@@ -91,4 +101,12 @@ export async function droppedFiles(data: DataTransfer): Promise<File[]> {
     else if (file) out.push(file)
   }
   return out
+}
+
+export const TARGET_NAMES: Record<Target, string> = { markdown: 'Markdown', pdf: 'PDF', excel: 'Excel', images: 'images' }
+
+export function fileSize(bytes: number) {
+  if (bytes < 1000) return `${bytes} B`
+  const [n, unit] = bytes < 1e6 ? [bytes / 1e3, 'KB'] : bytes < 1e9 ? [bytes / 1e6, 'MB'] : [bytes / 1e9, 'GB']
+  return `${n < 10 ? n.toFixed(1) : Math.round(n)} ${unit}`
 }

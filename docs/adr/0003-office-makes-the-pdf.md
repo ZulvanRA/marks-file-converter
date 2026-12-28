@@ -1,0 +1,3 @@
+# PDFs of Office files are made by the installed Microsoft Office
+
+Word, Excel and PowerPoint files become PDFs through the Office apps on the computer, not through a bundled renderer such as LibreOffice (hundreds of MB, and close but different layouts). The result looks as the author sees it. The price: it takes a few seconds, macros and links must be switched off for every file, and a computer without Office gets a simpler layout made from the Markdown. A stopped Conversion ends only the Word or Excel that Marks started; PowerPoint is never ended by force, because it shares one process with the user's own work.

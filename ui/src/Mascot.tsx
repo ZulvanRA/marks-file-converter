@@ -1,10 +1,21 @@
 import { useEffect, useId, useRef } from 'react'
 
+export type Tone = 'blue' | 'red' | 'green' | 'purple' | 'orange' | 'navy' | 'gray'
+/** Body from top to bottom, then the folded corner. */
+const TONES: Record<Tone, [string, string, string, string, string]> = {
+  blue: ['#0c9bf8', '#4fb6fc', '#b9e2ff', '#f2faff', '#a8dbff'],
+  red: ['#e92c2c', '#f7645e', '#ffc6c0', '#fff4f2', '#ffb1a9'],
+  green: ['#0a9a53', '#3dc07e', '#b6edcf', '#f0fdf6', '#9ce2bd'],
+  purple: ['#7736ee', '#a072fb', '#ddcaff', '#f8f3ff', '#c7abff'],
+  orange: ['#ec5c12', '#fa8a46', '#ffd7ba', '#fff6ef', '#ffbd90'],
+  navy: ['#1c4fcb', '#4c7eef', '#bed1ff', '#f0f5ff', '#a1bcff'],
+  gray: ['#6a717d', '#99a0aa', '#dee1e5', '#f7f8f9', '#c2c7cd'],
+}
 export type Mood = 'idle' | 'wide' | 'working' | 'happy' | 'sad'
 
 /** The Marks mascot: a sheet of paper that looks around. */
-export function Mascot({ mood = 'idle', size = 96, follow = false, className = '' }: {
-  mood?: Mood; size?: number; follow?: boolean; className?: string
+export function Mascot({ mood = 'idle', size = 96, follow = false, tone = 'blue', className = '' }: {
+  tone?: Tone; mood?: Mood; size?: number; follow?: boolean; className?: string
 }) {
   const id = useId().replace(/[^\w-]/g, '')
   const root = useRef<SVGSVGElement>(null)
@@ -25,15 +36,16 @@ export function Mascot({ mood = 'idle', size = 96, follow = false, className = '
     return () => removeEventListener('pointermove', look)
   }, [follow])
 
+  const color = (i: number) => ({ stopColor: TONES[tone][i] })
   const round = mood === 'wide' || mood === 'working'
   return (
     <svg ref={root} className={`mascot mascot-${mood} ${className}`} width={size * 0.84} height={size}
       viewBox="0 0 126 150" aria-hidden="true" focusable="false">
       <defs>
         <linearGradient id={`${id}b`} x1="0" y1="0" x2="0.75" y2="1">
-          <stop offset="0" stopColor="#0c9bf8" />
-          <stop offset="0.45" stopColor="#4fb6fc" />
-          <stop offset="1" stopColor="#b9e2ff" />
+          <stop offset="0" style={color(0)} />
+          <stop offset="0.45" style={color(1)} />
+          <stop offset="1" style={color(2)} />
         </linearGradient>
         <radialGradient id={`${id}g`} cx="0.5" cy="0.62" r="0.62">
           <stop offset="0" stopColor="#fff" stopOpacity="0" />
@@ -41,8 +53,8 @@ export function Mascot({ mood = 'idle', size = 96, follow = false, className = '
           <stop offset="1" stopColor="#fff" stopOpacity="0.5" />
         </radialGradient>
         <linearGradient id={`${id}f`} x1="0" y1="1" x2="1" y2="0">
-          <stop offset="0" stopColor="#f2faff" />
-          <stop offset="1" stopColor="#a8dbff" />
+          <stop offset="0" style={color(3)} />
+          <stop offset="1" style={color(4)} />
         </linearGradient>
         <clipPath id={`${id}l`}>
           {mood === 'sad' ? <path d="M10 78 L66 62 V130 H10Z" /> : <rect x="0" y="40" width="66" height="90" />}
@@ -75,3 +87,16 @@ export function Mascot({ mood = 'idle', size = 96, follow = false, className = '
     </svg>
   )
 }
+
+export function toneOf(type: string): Tone {
+  if (type === 'pdf') return 'red'
+  if (/^(xls|csv|tsv|ods|excel)/.test(type)) return 'green'
+  if (/^(png|jpe?g|webp|bmp|tiff?|images)$/.test(type)) return 'purple'
+  if (/^(ppt|odp)/.test(type)) return 'orange'
+  if (/^(doc|rtf|odt)/.test(type)) return 'navy'
+  return /^(md|markdown)$/.test(type) ? 'blue' : 'gray'
+}
+
+/** The mascot as a small file icon, in the colour of the file type. */
+export const TypeIcon = ({ type, size = 26 }: { type: string; size?: number }) =>
+  <Mascot tone={toneOf(type)} size={size} className="mascot-still" />

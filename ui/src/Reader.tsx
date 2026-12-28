@@ -1,5 +1,5 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowDown, ArrowUp, Check, ClipboardCopy, Ellipsis, PanelRight, Search, Share, Star, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, ClipboardCopy, Ellipsis, PanelRight, Search, Share, Star, X } from 'lucide-react'
 import { Badge } from '@/components/ui/badge-clean'
 import { Button } from '@/components/ui/button-clean'
 import { AlertDialog } from '@/components/ui/dialog-clean'
@@ -10,11 +10,11 @@ import { SegmentedControl } from '@/components/ui/segmented-control-clean'
 import { Skeleton } from '@/components/ui/skeleton-clean'
 import { Tooltip } from '@/components/ui/tooltip-clean'
 import { useActions } from './actions'
-import { ApiError, errorText, get, plural, post, type Mark, type ReviewItem } from './api'
+import { ApiError, errorText, folderUrl, get, plural, post, type Mark } from './api'
 import { findRanges } from './find'
 import { Markdown } from './Markdown'
 import { Mascot } from './Mascot'
-import { Original } from './Original'
+import { Original } from './Viewer'
 import { useToast } from './Toasts'
 
 type Mode = 'read' | 'compare' | 'edit'
@@ -30,7 +30,6 @@ export function Reader({ id, find }: { id: string; find?: string }) {
   const [draft, setDraft] = useState('')
   const [beside, setBeside] = useState<'original' | 'preview'>('original')
   const [panel, setPanel] = useState(() => innerWidth > 1120)
-  const [tab, setTab] = useState<'contents' | 'review'>('contents')
   const [headings, setHeadings] = useState<Heading[]>([])
   const [near, setNear] = useState(0)
   const [query, setQuery] = useState<string | null>(null)
@@ -42,7 +41,6 @@ export function Reader({ id, find }: { id: string; find?: string }) {
   const original = useRef<HTMLDivElement>(null)
   const field = useRef<HTMLInputElement>(null)
   const active = useRef<'text' | 'original'>('text')
-  const wanted = useRef<number | null>(null)
   const side = panel && mode !== 'edit'
   const dirty = mode === 'edit' && !!mark && draft !== mark.text
   const summary = state.marks.find((m) => m.id === id)
@@ -61,7 +59,6 @@ export function Reader({ id, find }: { id: string; find?: string }) {
     setMark(null); setMode('read'); setHeadings([]); setQuery(find ?? null)
     void load().then((m) => {
       if (!live || !m) return
-      setTab(m.toReview ? 'review' : 'contents')
       void post('/api/mark/opened', { id }).then(refresh).catch(() => {})
     })
     return () => { live = false }
@@ -169,36 +166,9 @@ export function Reader({ id, find }: { id: string; find?: string }) {
       showPage(from === 'text' ? original.current : article.current, page)
     }
   }
-  const goToReview = (item: ReviewItem) => {
-    if (!mark?.original || !item.page) return
-    wanted.current = item.page
-    if (mode === 'read') change('compare')
-    else jump()
-  }
-  const jump = useCallback(() => {
-    const page = wanted.current
-    if (!page) return
-    showPage(article.current, page)
-    showPage(original.current, page)
-    last.current = page
-    if (original.current?.querySelector(`[data-page="${page}"]`)) wanted.current = null
-  }, [])
-  useEffect(() => {
-    if (!wanted.current) return
-    const timer = setInterval(jump, 150)            // the pages of the original load after the pane opens
-    const stop = setTimeout(() => { clearInterval(timer); wanted.current = null }, 4000)
-    return () => { clearInterval(timer); clearTimeout(stop) }
-  }, [mode, jump])
-
-  const review = async (item: number | null, value: boolean) => {
-    if (!mark) return
-    const reviews = mark.reviews.map((r) => (item === null || r.id === item ? { ...r, reviewed: value } : r))
-    setMark({ ...mark, reviews, toReview: reviews.filter((r) => !r.reviewed).length })
-    try { await post('/api/mark/reviewed', { id, item, value }); await refresh() } catch (e) { toast(errorText(e), 'danger'); void load() }
-  }
-
   // ---- getting it out
   const clean = useMemo(() => (mark ? mark.text.replace(WITHOUT_PAGES, '') : ''), [mark])
+  const base = mark?.folder ? `/files/${folderUrl(mark.folder)}/` : '/files/'
   const size = useMemo(() => ({ words: clean.split(/\s+/).filter(Boolean).length, tokens: Math.ceil(clean.length / 4) }), [clean])
   const copy = async () => {
     try { await navigator.clipboard.writeText(clean); toast('Markdown copied') } catch { toast('The text could not be copied. Try again.', 'danger') }
@@ -208,7 +178,7 @@ export function Reader({ id, find }: { id: string; find?: string }) {
     try {
       // Drawn once more in full: the page itself may still hide rows of a long table.
       const { renderToStaticMarkup } = await import('react-dom/server')
-      const body = new DOMParser().parseFromString(renderToStaticMarkup(<Markdown full text={mark.text} folder={mark.folder} />), 'text/html').body
+      const body = new DOMParser().parseFromString(renderToStaticMarkup(<Markdown full text={mark.text} base={base} />), 'text/html').body
       body.querySelectorAll('.md-no-image').forEach((el) => el.remove())
       const { saved } = await post<{ saved: string | null }>('/api/export', { id, kind, html: body.innerHTML })
       if (saved) toast(`Saved as ${saved.split(/[\\/]/).pop()}`)
@@ -236,7 +206,7 @@ export function Reader({ id, find }: { id: string; find?: string }) {
   const text = (value: string) => (
     <div className="article" ref={article} data-size={state.settings.textSize} onScroll={onScroll('text')} tabIndex={0} role="region" aria-label="Document"
       onPointerEnter={() => { active.current = 'text' }} onFocus={() => { active.current = 'text' }}>
-      <Markdown key={`${id}${mode === 'edit'}`} text={value} folder={mark.folder} onDrawn={onDrawn} find={search ?? ''} />
+      <Markdown key={`${id}${mode === 'edit'}`} text={value} base={base} onDrawn={onDrawn} find={search ?? ''} />
     </div>
   )
   const paper = (
@@ -269,7 +239,7 @@ export function Reader({ id, find }: { id: string; find?: string }) {
                 { label: 'Move to folder', onSelect: () => ask({ kind: 'move', mark }) },
                 { label: 'Convert again', disabled: !mark.original, onSelect: () => ask({ kind: 'again', mark }) },
                 { label: 'Open original', disabled: !mark.original, divider: true, onSelect: () => void post('/api/open', { what: 'original', id }).catch((e) => toast(errorText(e), 'danger')) },
-                { label: 'Show in File Explorer', onSelect: () => void post('/api/open', { what: 'folder', id }).catch((e) => toast(errorText(e), 'danger')) },
+                { label: 'Show in File Explorer', onSelect: () => void post('/api/open', { what: 'folder', path: id }).catch((e) => toast(errorText(e), 'danger')) },
                 { label: 'Delete', danger: true, divider: true, onSelect: () => ask({ kind: 'delete', mark }) },
               ]} />
             <IconButton label={panel ? 'Hide side panel' : 'Show side panel'} pressed={panel} icon={<PanelRight size={16} />} onClick={() => setPanel(!panel)} />
@@ -310,33 +280,15 @@ export function Reader({ id, find }: { id: string; find?: string }) {
         )}
         {side && (
           <aside className="side">
-            {mark.reviews.length > 0 && <SegmentedControl size="sm" fullWidth aria-label="Side panel" value={tab} onChange={setTab}
-              options={[{ value: 'contents', label: 'Contents' }, { value: 'review', label: 'Review', count: mark.toReview || undefined }]} />}
-            {tab === 'review' && mark.reviews.length ? (
-              <div className="reviews">
-                <ul>{mark.reviews.map((r) => (
-                  <li key={r.id} data-reviewed={r.reviewed || undefined}>
-                    <p>{r.message}</p>
-                    {r.lines.length > 0 && !r.reviewed && <div className="unsure"><span>Marks was not sure about:</span>
-                      {r.lines.slice(0, 6).map((l, i) => <button type="button" key={i} title="Find this in the document" onClick={() => setQuery(l)}>{l}</button>)}
-                      {r.lines.length > 6 && <span>and {r.lines.length - 6} more</span>}</div>}
-                    <div className="review-actions">
-                      {r.page && mark.original && <Button size="sm" variant="secondary" onClick={() => goToReview(r)}>Compare</Button>}
-                      <Button size="sm" variant="ghost" icon={r.reviewed ? undefined : <Check size={14} />} onClick={() => review(r.id, !r.reviewed)}>
-                        {r.reviewed ? 'Mark as not reviewed' : 'Mark as reviewed'}</Button>
-                    </div>
-                  </li>))}</ul>
-                {mark.toReview > 1 && <Button size="sm" variant="secondary" onClick={() => review(null, true)}>Mark all as reviewed</Button>}
-              </div>
-            ) : (
               <nav className="contents" aria-label="Contents">
                 {headings.length ? headings.map((h, i) => (
                   <button type="button" key={i} style={{ paddingInlineStart: 10 + (h.level - 1) * 12 }} aria-current={i === near ? 'location' : undefined}
                     onClick={() => { active.current = 'text'; h.el.scrollIntoView({ block: 'start' }) }}>{h.text}</button>)) : <p>This document has no headings.</p>}
-              </nav>)}
+              </nav>
             <footer>
               <span>{plural(size.words, 'word')}</span>
               <Tooltip content="An estimate of how much of an AI model's context this text uses" side="top"><span tabIndex={0}>About {size.tokens.toLocaleString('en')} tokens</span></Tooltip>
+              {mark.notes.length > 0 && <Tooltip content={mark.notes.slice(0, 4).join(' ')} side="top"><span tabIndex={0}>{plural(mark.notes.length, 'note')}</span></Tooltip>}
               {mark.corrected && <Badge tone="info">Corrected by you</Badge>}
             </footer>
           </aside>)}

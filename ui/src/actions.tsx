@@ -1,14 +1,18 @@
 import { createContext, useContext } from 'react'
-import type { AppState, Mark, MarkSummary } from './api'
+import type { AppState, Mark, MarkSummary, Target } from './api'
 
 export type View =
-  | { name: 'home' } | { name: 'favorites' } | { name: 'review' }
+  | { name: 'home' } | { name: 'favorites' }
   | { name: 'folder'; folder: string } | { name: 'mark'; id: string; find?: string }
+  /** A document that is not Markdown. `root` is empty for the Library. */
+  | { name: 'file'; root: string; path: string }
+  /** A folder of the computer that the user looks into. */
+  | { name: 'outside'; root: string; path: string }
 
 export type Ask =
   | { kind: 'rename'; mark: MarkSummary } | { kind: 'move'; mark: MarkSummary } | { kind: 'delete'; mark: MarkSummary }
   | { kind: 'again'; mark: Mark }
-  | { kind: 'new-folder'; parent: string } | { kind: 'rename-folder'; folder: string } | { kind: 'delete-folder'; folder: string }
+  | { kind: 'rename-folder'; folder: string } | { kind: 'delete-folder'; folder: string }
   | { kind: 'settings' }
 
 export type Actions = {
@@ -20,6 +24,9 @@ export type Actions = {
   add: (files: File[]) => void
   pick: () => void
   search: () => void
+  viewFolder: () => void
+  convert: (root: string, path: string, target: Target) => void
+  set: (values: Partial<AppState['settings']>) => void
   favorite: (mark: MarkSummary) => void
   /** The reader asks here before unsaved text is lost. */
   guard: { current: ((go: () => void) => boolean) | null }
@@ -28,3 +35,8 @@ export type Actions = {
 export const ActionsContext = createContext<Actions>(null!)
 export const useActions = () => useContext(ActionsContext)
 export const folderName = (path: string) => path.split('/').pop() || 'Library'
+
+/** Where something in the Library opens: a folder, a Mark, or another document. */
+export const viewOf = (id: string, find?: string): View =>
+  id.startsWith('folder:') ? { name: 'folder', folder: id.slice(7) }
+    : id.toLowerCase().endsWith('.md') ? { name: 'mark', id, find } : { name: 'file', root: '', path: id }

@@ -1,16 +1,16 @@
-import { useEffect, useMemo, useState } from 'react'
-import { FileText, Folder, FolderOpen, House, ListChecks, Plus, Search, Settings, Star } from 'lucide-react'
-import { Badge } from '@/components/ui/badge-clean'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { Folder, FolderOpen, FolderSearch, House, LibraryBig, PanelLeft, Plus, Search, Settings, Star } from 'lucide-react'
 import { Button } from '@/components/ui/button-clean'
 import { IconButton } from '@/components/ui/icon-button-clean'
 import { Kbd } from '@/components/ui/kbd-clean'
+import { Tooltip } from '@/components/ui/tooltip-clean'
 import { TreeView, type TreeNode } from '@/components/ui/tree-view-clean'
-import { useActions } from './actions'
-import { Mascot } from './Mascot'
+import { useActions, viewOf } from './actions'
+import { Mascot, TypeIcon } from './Mascot'
 
 export function Sidebar() {
-  const { state, view, go, ask, pick, search } = useActions()
-  const review = state.marks.filter((m) => m.toReview).length
+  const { state, view, go, ask, pick, search, viewFolder, set } = useActions()
+  const wide = state.settings.sidebar
 
   const items = useMemo(() => {
     const folders = new Map<string, TreeNode>()
@@ -25,17 +25,12 @@ export function Sidebar() {
       parent(path).push(node)
     }
     for (const m of state.marks)
-      (folders.get(m.folder)?.children ?? root).push({ id: m.id, label: m.name, icon: <FileText size={15} /> })
+      (folders.get(m.folder)?.children ?? root).push({ id: m.id, label: m.name, icon: <TypeIcon type={m.id.endsWith('.md') ? 'md' : m.type} size={17} /> })
     return root
   }, [state.folders, state.marks])
 
-  const link = (name: 'home' | 'favorites' | 'review', label: string, icon: React.ReactNode, badge?: React.ReactNode) => (
-    <button type="button" className="nav-link" aria-current={view.name === name ? 'page' : undefined} onClick={() => go({ name })}>
-      {icon}<span>{label}</span>{badge}
-    </button>
-  )
-  const selected = view.name === 'mark' ? view.id : view.name === 'folder' ? `folder:${view.folder}` : null
-
+  const selected = view.name === 'mark' ? view.id : view.name === 'file' && !view.root ? view.path
+    : view.name === 'folder' ? `folder:${view.folder}` : null
   // Open the folders around the document that is shown.
   const [expanded, setExpanded] = useState<string[]>([])
   useEffect(() => {
@@ -45,32 +40,49 @@ export function Sidebar() {
     setExpanded((now) => (around.every((f) => now.includes(f)) ? now : [...new Set([...now, ...around])]))
   }, [selected])
 
-  return (
-    <aside className="sidebar">
-      <div className="brand"><Mascot size={30} /><span>Marks</span></div>
-      <Button className="add" icon={<Plus size={16} />} onClick={pick}>Add files</Button>
-      <nav aria-label="Main">
-        <button type="button" className="nav-link" onClick={search}>
-          <Search size={16} /><span>Search</span><Kbd keys={['Ctrl', 'K']} platform="other" />
-        </button>
-        {link('home', 'Home', <House size={16} />)}
-        {link('favorites', 'Favorites', <Star size={16} />)}
-        {link('review', 'Needs review', <ListChecks size={16} />, review > 0 && <Badge tone="warning" count={review} />)}
-      </nav>
-      <div className="library-head">
-        <button type="button" onClick={() => go({ name: 'folder', folder: '' })}
-          aria-current={view.name === 'folder' && !view.folder ? 'page' : undefined}>Library</button>
-        <IconButton size="sm" label="New folder" icon={<Plus size={15} />} onClick={() => ask({ kind: 'new-folder', parent: '' })} />
-      </div>
-      <div className="library-tree">
-        {items.length
-          ? <TreeView aria-label="Library" items={items} selected={selected} expanded={expanded} onExpandedChange={setExpanded} emptyText="No documents"
-              onSelect={(id) => go(id.startsWith('folder:') ? { name: 'folder', folder: id.slice(7) } : { name: 'mark', id })} />
-          : <p>Documents you add appear here.</p>}
-      </div>
-      <button type="button" className="nav-link" onClick={() => ask({ kind: 'settings' })}>
-        <Settings size={16} /><span>Settings</span>
+  const link = (label: string, icon: ReactNode, run: () => void, current = false, end?: ReactNode) => {
+    const button = (
+      <button type="button" className="nav-link" aria-label={wide ? undefined : label} aria-current={current ? 'page' : undefined} onClick={run}>
+        {icon}{wide && <><span>{label}</span>{end}</>}
       </button>
+    )
+    return wide ? button : <Tooltip content={label} side="right">{button}</Tooltip>
+  }
+  const outside = view.name === 'outside' || view.name === 'file' ? view.root : ''
+  const toggle = (
+    <Tooltip content={wide ? 'Close sidebar' : 'Open sidebar'} shortcut="Ctrl B" side={wide ? 'bottom' : 'right'}>
+      <IconButton label={wide ? 'Close sidebar' : 'Open sidebar'} aria-expanded={wide} icon={<PanelLeft size={16} />} onClick={() => set({ sidebar: !wide })} />
+    </Tooltip>
+  )
+  return (
+    <aside className="sidebar" data-wide={wide || undefined} aria-label="Sidebar">
+      <div className="brand">{wide && <><Mascot size={28} /><span>Marks</span></>}{toggle}</div>
+      {!wide && <button type="button" className="brand-small" aria-label="Marks, go to Home" onClick={() => go({ name: 'home' })}><Mascot size={30} /></button>}
+      {wide ? <Button className="add" icon={<Plus size={16} />} onClick={pick}>Add files</Button>
+        : <Tooltip content="Add files" side="right"><IconButton variant="primary" className="add-small" label="Add files" icon={<Plus size={16} />} onClick={pick} /></Tooltip>}
+      <nav aria-label="Main">
+        {link('Search', <Search size={16} />, search, false, <Kbd keys={['Ctrl', 'K']} platform="other" />)}
+        {link('Home', <House size={16} />, () => go({ name: 'home' }), view.name === 'home')}
+        {link('Favorites', <Star size={16} />, () => go({ name: 'favorites' }), view.name === 'favorites')}
+        {link('Library', <LibraryBig size={16} />, () => go({ name: 'folder', folder: '' }), view.name === 'folder' && !view.folder)}
+        {link('View folder', <FolderSearch size={16} />, viewFolder, !wide && !!outside)}
+      </nav>
+      <div className="sidebar-lists">
+        {wide && state.views.length > 0 && <section>
+          <h2>Folders</h2>
+          {state.views.map((v) => (
+            <button type="button" key={v.root} className="nav-link" title={v.path} aria-current={outside === v.root ? 'page' : undefined}
+              onClick={() => go({ name: 'outside', root: v.root, path: '' })}><Folder size={16} /><span>{v.name}</span></button>))}
+        </section>}
+        {wide && <section className="library-tree">
+          <h2>Library</h2>
+          {items.length
+            ? <TreeView aria-label="Library" items={items} selected={selected} expanded={expanded} onExpandedChange={setExpanded} emptyText="No documents"
+                onSelect={(id) => go(viewOf(id))} />
+            : <p>Documents you add appear here.</p>}
+        </section>}
+      </div>
+      {link('Settings', <Settings size={16} />, () => ask({ kind: 'settings' }))}
     </aside>
   )
 }

@@ -28,7 +28,7 @@ def add(library, name="Report", text="# Title\n\n![x](marks-assets/image-1.png)\
 def test_add_read_and_find(library):
     mark = add(library, "a (b) é: c?", reviews=[{"page": 2, "message": "m", "lines": ["l"]}])
     info = library.read(mark)
-    assert mark == "a (b) é c.md" and info["toReview"] == 1 and info["originalName"] == "in.txt"
+    assert mark == "a (b) é c.md" and info["notes"] == ["m"] and info["originalName"] == "in.txt"
     link = re.search(r"\((.*?)/image-1", info["text"])[1]
     assert library.asset(lib.Path(urllib.request.unquote(link)) / "image-1.png").read_bytes() == b"png"
     assert library.find_original(str(b"abc")) == mark and library.find_original("x") is None
@@ -76,10 +76,6 @@ def test_plain_files_search_and_reviews(library):
     found = library.search("sekolah")
     assert [f["name"] for f in found] == ["Sekolah", "mine"] and found[1]["snippet"] == "Anggaran Sekolah 2025"
     assert library.search("anggaran 2025")[0]["name"] == "mine" and library.search("zzz") == [] == library.search(" ")
-    library.set_reviewed("Sekolah.md", 1, True)
-    assert library.read("Sekolah.md")["toReview"] == 1
-    library.set_reviewed("Sekolah.md", None, True)
-    assert library.read("Sekolah.md")["toReview"] == 0
 
 
 def test_delete_uses_recycle_bin(library, monkeypatch):
@@ -106,6 +102,9 @@ class FakeWindow:
     def save_file(self, name, kind):
         return str(self.folder / name)
 
+    def choose_folder(self, start):
+        return str(self.folder / "desk")
+
 
 @pytest.fixture
 def site(tmp_path):
@@ -125,8 +124,9 @@ def site(tmp_path):
         except urllib.error.HTTPError as e:
             return e.code, e.read()
 
-    def upload(name, content, folder=""):
+    def upload(name, content, folder="", target="markdown"):
         body = (f'--B\r\nContent-Disposition: form-data; name="folder"\r\n\r\n{folder}\r\n--B\r\n'
+                f'Content-Disposition: form-data; name="target"\r\n\r\n{target}\r\n--B\r\n'
                 f'Content-Disposition: form-data; name="file"; filename="{name}"\r\n\r\n').encode() + content + b"\r\n--B--\r\n"
         return call("/api/add", data=body, headers={"Content-Type": "multipart/form-data; boundary=B"})
 
@@ -137,7 +137,7 @@ def site(tmp_path):
         return service.conversions.list()
     call.upload, call.wait, call.service, call.base = upload, wait, service, base
     yield call
-    service.conversions.close()
+    service.close()
 
 
 def test_only_the_window_may_ask(site):
@@ -167,9 +167,11 @@ def test_convert_from_upload_to_export(site, tmp_path):
 
     mark = urllib.request.quote("School/Surat résumé.md")
     assert "Surat Keputusan" in site(f"/api/mark?id={mark}")[1]["text"]
-    assert len(site(f"/api/original?id={mark}")[1]["pages"]) == 1
-    assert site(f"/original/page?id={mark}&n=1&w=400", raw=True)[1].startswith(b"\x89PNG")
-    assert site(f"/original/page?id={mark}&n=9&w=400", raw=True)[0] == 404
+    seen = site(f"/api/view?original={mark}")[1]
+    assert seen["kind"] == "pages" and len(seen["pages"]) == 1
+    assert site(f"/page?key={seen['key']}&n=1&w=400", raw=True)[1].startswith(b"\x89PNG")
+    for query in (f"key={seen['key']}&n=9", f"key={seen['key']}&n=0", "key=x"):
+        assert site(f"/page?{query}", raw=True)[0] == 404
     assert site("/files/word_files/image-1.png", raw=True)[1].startswith(b"\x89PNG")
     assert site("/files/word_files/original.docx", raw=True)[0] == 404
 
@@ -205,3 +207,50 @@ def test_stop_and_continue(site, tmp_path):
                                          ("C:/Users/x/Marks", False)])
 def test_synced(path, synced):
     assert server.is_synced(Path(path)) == synced
+
+
+def test_other_targets_land_in_the_library(site, tmp_path, monkeypatch):
+    made = samples.make_all(tmp_path / "samples")
+    site("/api/folder/create", {"name": "Out"})
+    for name, target in (("dok.pdf", "images"), ("scan.pdf", "images"), ("dok.pdf", "excel"), ("web.html", "pdf"),
+                         ("buku.epub", "excel"), ("dok.pdf", "pdf")):
+        site.upload(name, (made / name).read_bytes(), "Out", target)
+    items = site.wait()
+    assert [i["status"] for i in items] == ["done"] * 4 + ["failed"] * 2, items
+    assert [i["mark"] for i in items[:4]] == ["folder:Out/dok pages", "Out/scan.png", "Out/dok.xlsx", "Out/web.pdf"]
+    assert "No tables" in items[4]["message"]
+    state = site("/api/state")[1]
+    assert {m["id"] for m in state["marks"]} == {"Out/dok pages/Page 1.png", "Out/dok pages/Page 2.png", "Out/scan.png",
+                                                "Out/dok.xlsx", "Out/web.pdf"}
+    site("/api/mark/favorite", {"id": "Out/web.pdf", "value": True})
+    assert site("/api/mark/move", {"id": "Out/web.pdf", "folder": "", "name": "Site"})[1] == {"id": "Site.pdf"}
+    assert [m["id"] for m in site("/api/state")[1]["marks"] if m["favorite"]] == ["Site.pdf"]
+    assert site("/api/view?path=Site.pdf")[1]["kind"] == "pages"
+    assert "| Andi | 90 |" in site("/api/view?path=Out/dok.xlsx")[1]["text"].replace("  ", " ")
+    assert [f["id"] for f in site("/api/search?q=site")[1]] == ["Site.pdf"]
+
+
+def test_view_a_folder_without_changing_it(site, tmp_path):
+    desk = tmp_path / "desk"
+    (desk / "sub").mkdir(parents=True)
+    made = samples.make_all(tmp_path / "samples")
+    for name, text in (("a.txt", "hello"), ("run.exe", "x"), ("~$b.docx", "x"), (".secret.txt", "x"), ("sub/c.md", "# C")):
+        (desk / name).write_text(text)
+    (desk / "web.html").write_bytes((made / "web.html").read_bytes())
+    (tmp_path / "private.txt").write_text("private")
+    before = {p: p.stat().st_mtime_ns for p in desk.rglob("*")}
+    root = site("/api/view/open", {})[1]["root"]
+    found = site(f"/api/folder?root={root}&path=")[1]
+    assert [f["path"] for f in found["files"]] == ["a.txt", "web.html"] and found["other"] == 1
+    assert found["folders"] == [{"name": "sub", "path": "sub"}]
+    assert site(f"/api/view?root={root}&path=sub/c.md")[1]["text"] == "# C\n"
+    for bad in ("../private.txt", "run.exe", "C:/Windows/win.ini", "", "sub"):
+        assert site(f"/api/view?root={root}&path={bad}")[0] == 400
+        assert site("/api/open", {"what": "file", "root": root, "path": bad})[0] == 400
+        assert site("/api/convert", {"root": root, "path": bad, "target": "pdf"})[0] == 400
+    assert site("/api/view?root=other&path=a.txt")[0] == 400
+    site("/api/convert", {"root": root, "path": "a.txt", "target": "pdf"})
+    assert site.wait()[-1]["mark"] == "a.pdf"
+    assert {p: p.stat().st_mtime_ns for p in desk.rglob("*")} == before
+    site("/api/view/close", {"root": root})
+    assert site("/api/state")[1]["views"] == [] and (desk / "a.txt").exists()

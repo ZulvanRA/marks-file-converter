@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import threading
 import time
 from pathlib import Path
@@ -60,7 +61,8 @@ def plain_markdown(text):
 
 
 class Library:
-    def __init__(self, root):
+    def __init__(self, root, types=()):
+        self.types = {t for t in types if t != ".md"}      # files listed next to the Marks
         self.root = Path(root).resolve()
         self.root.mkdir(parents=True, exist_ok=True)
         self.lock = threading.RLock()
@@ -79,6 +81,15 @@ class Library:
         path = self._inside(relative)
         if not path.is_dir():
             raise LibraryError("That folder no longer exists.")
+        return path
+
+    def document(self, item):
+        """Any document in the Library: a Mark, or a file such as a PDF."""
+        path = self._inside(item)
+        if path.suffix.lower() == ".md":
+            return self.file(item)
+        if not path.is_file() or path.suffix.lower() not in self.types:
+            raise LibraryError("That document no longer exists.")
         return path
 
     def file(self, mark):
@@ -138,27 +149,34 @@ class Library:
             "id": self.id(path), "name": path.stem, "folder": self.id(path.parent) if path.parent != self.root else "",
             "modified": path.stat().st_mtime, "created": meta.get("created"),
             "favorite": bool(meta.get("favorite")), "type": Path(original).suffix.lower().lstrip(".") or "md",
-            "toReview": sum(not item.get("reviewed") for item in meta.get("reviews", [])),
         }
+
+    def file_summary(self, path):
+        return {"id": self.id(path), "name": path.stem, "folder": self.id(path.parent) if path.parent != self.root else "",
+                "modified": path.stat().st_mtime, "created": None, "favorite": False, "type": path.suffix.lower()[1:]}
 
     def _walk(self):
         """All (folder, [Mark files]), without hidden folders and picture folders."""
+        for folder, files in self._walk_all():
+            yield folder, [f for f in files if f.suffix.lower() == ".md"]
+
+    def _walk_all(self):
         for base, folders, files in os.walk(self.root):
             stems = {f[:-3].lower() for f in files if f.lower().endswith(".md")}
             folders[:] = sorted((f for f in folders if not f.startswith(".")
                                  and not (f.lower().endswith("_files") and f[:-6].lower() in stems)), key=str.lower)
-            yield Path(base), sorted((Path(base, f) for f in files if f.lower().endswith(".md")),
+            yield Path(base), sorted((Path(base, f) for f in files if Path(f).suffix.lower() in {".md", *self.types} and not f.startswith("~$")),
                                      key=lambda p: p.name.lower())
 
     def listing(self):
         with self.lock:
             folders, marks = [], []
-            for folder, files in self._walk():
+            for folder, files in self._walk_all():
                 if folder != self.root:
                     folders.append(self.id(folder))
                 for path in files:
                     try:
-                        marks.append(self.summary(path))
+                        marks.append(self.summary(path) if path.suffix.lower() == ".md" else self.file_summary(path))
                     except OSError:              # removed while we were looking
                         continue
             return {"folders": folders, "marks": marks}
@@ -170,7 +188,7 @@ class Library:
             meta = self._meta(path)
             original = self.original(mark, missing_ok=True)
             return {**self.summary(path), "text": text, "version": version,
-                    "reviews": meta.get("reviews", []), "corrected": bool(meta.get("corrected")),
+                    "notes": [r["message"] for r in meta.get("reviews", [])], "corrected": bool(meta.get("corrected")),
                     "original": original.name if original else None, "originalName": meta.get("originalName")}
 
     def original(self, mark, missing_ok=False):
@@ -204,8 +222,12 @@ class Library:
             return []
         found = []
         with self.lock:
-            for _, files in self._walk():
+            for _, files in self._walk_all():
                 for path in files:
+                    if path.suffix.lower() != ".md":
+                        if all(w in path.stem.casefold() for w in words):
+                            found.append((900, {**self.file_summary(path), "hits": 0, "snippet": ""}))
+                        continue
                     try:
                         text = plain_markdown(self._text(path)[0])
                     except OSError:
@@ -284,17 +306,52 @@ class Library:
             path = self.file(mark)
             self._save_meta(path, {**self._meta(path), "favorite": bool(value)})
 
-    def set_reviewed(self, mark, item, value):
+    def add_files(self, folder, name, files):
+        """Store the results of a Conversion that are not Markdown. Returns the id
+        of the file, or `folder:ID` for a set of pictures."""
         with self.lock:
-            path = self.file(mark)
-            meta = self._meta(path)
-            reviews = [{**r, "reviewed": bool(value)} if item in (None, r.get("id")) else r
-                       for r in meta.get("reviews", [])]
-            self._save_meta(path, {**meta, "reviews": reviews})
+            parent, stem = self.folder(folder), clean_name(name)
+            if len(files) == 1:
+                target = self._free_file(parent, stem, files[0].suffix)
+                shutil.move(files[0], target)
+                return self.id(target)
+            target, n = parent / f"{stem} pages", 1
+            while target.exists():
+                n += 1
+                target = parent / f"{stem} pages ({n})"
+            target.mkdir()
+            digits = len(str(len(files)))
+            for i, file in enumerate(files, 1):
+                shutil.move(file, target / f"Page {i:0{digits}}{file.suffix}")
+            return "folder:" + self.id(target)
+
+    @staticmethod
+    def _free_file(folder, stem, suffix):
+        n, target = 1, folder / f"{stem}{suffix}"
+        while target.exists():
+            n += 1
+            target = folder / f"{stem} ({n}){suffix}"
+        return target
+
+    def _move_file(self, path, folder, name):
+        parent = path.parent if folder is None else self.folder(folder)
+        stem = path.stem if name is None else clean_name(name)
+        target = parent / (stem + path.suffix)
+        if str(target) == str(path):
+            return self.id(path)
+        if str(target).lower() != str(path).lower():
+            target = self._free_file(parent, stem, path.suffix)
+        try:
+            path.rename(target)
+        except OSError as e:
+            raise LibraryError("The document could not be moved. Another program may be using it.") from e
+        return self.id(target)
 
     def move(self, mark, folder=None, name=None):
-        """Rename a Mark, move it to another folder, or both."""
+        """Rename a document, move it to another folder, or both."""
         with self.lock:
+            if Path(str(mark)).suffix.lower() != ".md":
+                return self._move_file(self.document(mark), folder, name)
             path = self.file(mark)
             parent = path.parent if folder is None else self.folder(folder)
             stem = path.stem if name is None else clean_name(name)
@@ -343,10 +400,10 @@ class Library:
             return self.id(target)
 
     def delete(self, mark):
-        """Move a Mark to the Recycle Bin."""
+        """Move a document to the Recycle Bin."""
         with self.lock:
-            path = self.file(mark)
-            self._trash([p for p in (path, self.assets(path)) if p.exists()])
+            path = self.document(mark)
+            self._trash([p for p in (path, self.assets(path)) if p.exists() and (p == path or path.suffix.lower() == ".md")])
 
     def delete_folder(self, folder):
         with self.lock:
@@ -364,7 +421,7 @@ class Library:
 
 
 def numbered(reviews):
-    return [{"id": i, "page": r.get("page"), "message": r["message"], "lines": r.get("lines", [])[:40], "reviewed": False}
+    return [{"id": i, "page": r.get("page"), "message": r["message"], "lines": r.get("lines", [])[:40]}
             for i, r in enumerate(reviews, 1)]
 
 

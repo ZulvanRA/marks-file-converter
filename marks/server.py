@@ -1,9 +1,11 @@
 """The local web server behind the window. It answers only this computer, and
 only the window that was opened with the secret token."""
+import hashlib
 import json
 import mimetypes
 import os
 import secrets
+import shutil
 import subprocess
 import threading
 import webbrowser
@@ -16,14 +18,17 @@ import bottle
 
 from . import __version__
 from .conversions import Conversions
-from .converter import CONVERTERS
+from .engine import Engine, Stopped
 from .export import export
-from .library import Conflict, Library, LibraryError, plain_markdown
+from .folders import DOCUMENTS, Folder
+from .library import Conflict, Library, LibraryError
+from .targets import POWERPOINT, TARGETS, WORD
 
 UI = Path(__file__).parent / "ui"
 PICTURES = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".svg"}
 CLOUD = ("onedrive", "dropbox", "google drive", "googledrive", "icloud", "box sync")
-DEFAULTS = {"library": "", "theme": "system", "textSize": "medium", "recent": []}
+DEFAULTS = {"library": "", "theme": "system", "textSize": "medium", "recent": [], "favorites": [],
+            "folders": [], "sidebar": True, "target": "markdown"}
 
 
 class Settings:
@@ -53,10 +58,15 @@ class Service:
         self.settings = Settings(data)
         self.native = native                      # file dialogs; None when there is no window
         self.token = token or secrets.token_urlsafe(32)
-        self.library = Library(self.settings.values["library"] or Path.home() / "Marks")
+        self.library = Library(self.settings.values["library"] or Path.home() / "Marks", DOCUMENTS)
+        self.previews, self.preview_turn = Previews(Path(data) / "previews"), 0
         self.conversions = Conversions(lambda: self.library, Path(data) / "incoming")
         self.pages, self.page_lock = OrderedDict(), threading.Lock()
         self.app = self._routes()
+
+    def close(self):
+        self.conversions.close()
+        self.previews.close()
 
     # ---- requests
 
@@ -65,7 +75,7 @@ class Service:
         host = request.get_header("Host", "").rsplit(":", 1)[0]
         if host != "127.0.0.1":                   # a website that points its own name here
             return False
-        given = request.get_cookie("marks") or request.query.get("token") or ""
+        given = request.query.get("token") or request.get_cookie("marks") or ""
         if not secrets.compare_digest(given.encode(), self.token.encode()):
             return False
         # Another site cannot add this header, so it cannot change anything.
@@ -147,13 +157,24 @@ class Service:
                 raise bottle.HTTPResponse("Not found", 404)
             return served(file)
 
-        @app.get("/original/page")
-        def original_page():
+        @app.get("/preview/<key>/<folder>/<name>")
+        def preview_picture(key, folder, name):
+            data = self.previews.picture(key, name)
+            if data is None:
+                raise bottle.HTTPResponse("Not found", 404)
+            response.content_type = mimetypes.guess_type(name)[0] or "application/octet-stream"
+            response.set_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox")
+            return data
+
+        @app.get("/page")
+        def page():
             try:
-                file = self.library.original(request.query.getunicode("id"))
+                file = self.previews.pages.get(request.query.key)
                 number, width = int(request.query.n or 1), min(max(int(request.query.w or 1000), 100), 2400)
+                if not file or number < 1:
+                    raise ValueError
                 data = self._page(file, number, width)
-            except (LibraryError, ValueError, IndexError):
+            except (ValueError, IndexError, OSError):
                 raise bottle.HTTPResponse("Not found", 404)
             response.content_type = "image/png"
             response.set_header("Cache-Control", "private, max-age=600")
@@ -166,10 +187,14 @@ class Service:
             values = self.settings.values
             listing = self.library.listing()
             known = {m["id"] for m in listing["marks"]}
+            for m in listing["marks"]:
+                m["favorite"] = m["favorite"] or m["id"] in values["favorites"]
             return {**listing, "recent": [r for r in values["recent"] if r in known],
                     "conversions": self.conversions.list(), "version": __version__, "native": bool(self.native),
-                    "types": sorted(CONVERTERS),
+                    "targets": TARGETS, "views": [{"root": f.key, "name": f.name, "path": str(f.root)} for f in self.folders()],
                     "settings": {"theme": values["theme"], "textSize": values["textSize"],
+                                 "sidebar": bool(values["sidebar"]),
+                                 "target": values["target"] if values["target"] in TARGETS else "markdown",
                                  "library": str(self.library.root), "synced": is_synced(self.library.root)}}
 
         @api("GET", "/api/conversions")
@@ -180,9 +205,16 @@ class Service:
         def mark(body):
             return self.library.read(request.query.getunicode("id"))
 
-        @api("GET", "/api/original")
-        def original(body):
-            return self._pages(self.library.original(request.query.getunicode("id")))
+        @api("GET", "/api/view")
+        def view(body):
+            """What the window can show of a document: pages, Markdown, or nothing."""
+            if request.query.original:
+                return self._view(self.library.original(request.query.getunicode("original")), True)
+            return self._view(self._file(request.query.root, request.query.getunicode("path")))
+
+        @api("GET", "/api/folder")
+        def folder(body):
+            return self._folder(request.query.root).list(request.query.getunicode("path"))
 
         @api("GET", "/api/search")
         def search(body):
@@ -193,7 +225,16 @@ class Service:
         @api("POST", "/api/add")
         def add(body):
             file = request.files.get("file")
-            return self.conversions.add(file.raw_filename, file.file, request.forms.getunicode("folder") or "")
+            return self.conversions.add(file.raw_filename, file.file, request.forms.getunicode("folder") or "",
+                                        request.forms.target or "markdown")
+
+        @api("POST", "/api/convert")
+        def convert(body):
+            """Convert a document that Marks can already see."""
+            path = self._file(body["root"], body["path"])
+            folder = self.library.id(path.parent) if not body["root"] and path.parent != self.library.root else ""
+            with open(path, "rb") as file:
+                return self.conversions.add(path.name, file, folder, body["target"])
 
         @api("POST", "/api/conversion/<action>")
         def conversion(body, action):
@@ -213,11 +254,12 @@ class Service:
 
         @api("POST", "/api/mark/favorite")
         def favorite(body):
-            self.library.set_favorite(body["id"], body["value"])
-
-        @api("POST", "/api/mark/reviewed")
-        def reviewed(body):
-            self.library.set_reviewed(body["id"], body.get("item"), body["value"])
+            if body["id"].lower().endswith(".md"):
+                self.library.set_favorite(body["id"], body["value"])
+            else:
+                self.library.document(body["id"])
+                others = [f for f in self.settings.values["favorites"] if f != body["id"]]
+                self.settings.update(favorites=[*others, body["id"]] if body["value"] else others)
 
         @api("POST", "/api/mark/move")
         def move(body):
@@ -251,9 +293,24 @@ class Service:
 
         # ---- the computer
 
+        @api("POST", "/api/view/open")
+        def open_folder(body):
+            found = self.native.choose_folder(str(Path.home())) if self.native else None
+            if not found:
+                return {"root": None}
+            folder = Folder(found)
+            others = [f for f in self.settings.values["folders"] if Folder(f).key != folder.key]
+            self.settings.update(folders=[*others, str(folder.root)][-12:])
+            return {"root": folder.key}
+
+        @api("POST", "/api/view/close")
+        def close_folder(body):
+            self.settings.update(folders=[f for f in self.settings.values["folders"] if Folder(f).key != body["root"]])
+
         @api("POST", "/api/settings")
         def settings(body):
-            allowed = {"theme": ("system", "light", "dark"), "textSize": ("small", "medium", "large")}
+            allowed = {"theme": ("system", "light", "dark"), "textSize": ("small", "medium", "large"),
+                       "sidebar": (True, False), "target": tuple(TARGETS)}
             self.settings.update(**{k: v for k, v in body.items() if v in allowed.get(k, ())})
 
         @api("POST", "/api/library/choose")
@@ -262,8 +319,8 @@ class Service:
                 raise LibraryError("Wait until all files are converted, then change the folder.")
             folder = self.native.choose_folder(str(self.library.root)) if self.native else None
             if folder:
-                self.library = Library(folder)
-                self.settings.update(library=str(self.library.root), recent=[])
+                self.library = Library(folder, DOCUMENTS)
+                self.settings.update(library=str(self.library.root), recent=[], favorites=[])
             return {"changed": bool(folder)}
 
         @api("POST", "/api/open")
@@ -277,8 +334,10 @@ class Service:
                 os.startfile(self.library.root)
             elif body["what"] == "original":
                 os.startfile(self.library.original(body["id"]))
+            elif body["what"] == "file":
+                os.startfile(self._file(body["root"], body["path"]))
             elif body["what"] == "folder":
-                subprocess.Popen(f'explorer /select,"{self.library.file(body["id"])}"')
+                subprocess.Popen(f'explorer /select,"{self._file(body.get("root"), body["path"])}"')
 
         @api("POST", "/api/export")
         def export_(body):
@@ -295,22 +354,56 @@ class Service:
         return app
 
     def _renamed(self, change):
-        self.settings.update(recent=[change(r) for r in self.settings.values["recent"]])
+        self.settings.update(**{k: [change(r) for r in self.settings.values[k]] for k in ("recent", "favorites")})
 
-    # ---- Originals. PyMuPDF must not be used by two threads at once.
+    # ---- documents
 
-    def _pages(self, file):
-        """Sizes of the pages, or none if Marks has no picture of this type."""
-        if file.suffix.lower() not in (".pdf", *PICTURES, ".tif", ".tiff"):
-            return {"name": file.name, "pages": []}
+    def folders(self):
+        return [Folder(f) for f in self.settings.values["folders"]]
+
+    def _folder(self, root):
+        for folder in self.folders():
+            if folder.key == root:
+                return folder
+        raise LibraryError("Open this folder again to see it.")
+
+    def _file(self, root, path):
+        """A document in the Library (no root) or in a folder the user opened."""
+        return self._folder(root).file(path) if root else self.library.document(path)
+
+    def _view(self, file, original=False):
+        kind = file.suffix.lower()
+        key = hashlib.sha1(f"{file}|{file.stat().st_mtime_ns}|{file.stat().st_size}".encode()).hexdigest()
+        if kind in (".pdf", *PICTURES, ".tif", ".tiff"):
+            return self._pages(key, file)
+        self.preview_turn += 1                     # a newer request replaces one that is still running
+        turn = self.preview_turn
+        try:
+            if kind in (*WORD, *POWERPOINT):
+                pdf = self.previews.pdf(key, file, lambda: turn != self.preview_turn)
+                if pdf:
+                    return self._pages(key, pdf)
+            if original or kind not in TARGETS["markdown"]:
+                return {"kind": "none"}
+            return {"kind": "markdown", "base": f"/preview/{key}/",
+                    "text": self.previews.markdown(key, file, lambda: turn != self.preview_turn)}
+        except Stopped:
+            return {"kind": "none"}
+
+    # PyMuPDF must not be used by two threads at once.
+
+    def _pages(self, key, file):
         import pymupdf
         with self.page_lock:
             pymupdf.TOOLS.mupdf_display_errors(False)
             try:
                 with pymupdf.open(file) as pdf:
-                    return {"name": file.name, "pages": [[p.rect.width, p.rect.height] for p in pdf]}
+                    if pdf.needs_pass:
+                        return {"kind": "none", "message": "This PDF is locked with a password."}
+                    self.previews.pages[key] = file
+                    return {"kind": "pages", "key": key, "pages": [[p.rect.width, p.rect.height] for p in pdf]}
             except Exception:
-                return {"name": file.name, "pages": []}
+                return {"kind": "none", "message": "This file could not be read. It may be damaged."}
 
     def _page(self, file, number, width):
         import pymupdf
@@ -326,6 +419,45 @@ class Service:
                     self.pages.popitem(last=False)
             self.pages.move_to_end(key)
             return self.pages[key]
+
+
+class Previews:
+    """Documents of other types, prepared for the viewer. Nothing is kept after closing."""
+
+    def __init__(self, folder):
+        self.folder, self.engine = folder, Engine()
+        shutil.rmtree(folder, ignore_errors=True)
+        self.pages, self.failed, self.documents = {}, set(), OrderedDict()
+
+    def pdf(self, key, file, stopping):
+        """Word and PowerPoint files as Office prints them; None if that is not possible."""
+        out = self.folder / key
+        target = out / "result.pdf"
+        if key in self.failed or target.is_file():
+            return None if key in self.failed else target
+        try:
+            notes = self.engine.run(file, "pdf", out, stopping=stopping)
+        except LibraryError:
+            notes = ["failed"]
+        if notes:                                  # made without Office: Markdown shows the same
+            self.failed.add(key)
+            return None
+        return target
+
+    def markdown(self, key, file, stopping):
+        if key not in self.documents:
+            text, images, _ = self.engine.run(file, "markdown", stopping=stopping)
+            self.documents[key] = (text, images)
+            while len(self.documents) > 12:
+                self.documents.popitem(last=False)
+        return self.documents[key][0]
+
+    def picture(self, key, name):
+        return self.documents.get(key, ("", {}))[1].get(name)
+
+    def close(self):
+        self.engine.close()
+        shutil.rmtree(self.folder, ignore_errors=True)
 
 
 def is_synced(folder):

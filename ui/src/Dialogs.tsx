@@ -5,7 +5,7 @@ import { AlertDialog, Dialog } from '@/components/ui/dialog-clean'
 import { SegmentedControl } from '@/components/ui/segmented-control-clean'
 import { Select } from '@/components/ui/select-clean'
 import { TextField } from '@/components/ui/text-field-clean'
-import { folderName, useActions, type Ask } from './actions'
+import { folderName, useActions, viewOf, type Ask, type View } from './actions'
 import { errorText, plural, post, type TextSize, type Theme } from './api'
 import { Mascot } from './Mascot'
 import { useToast } from './Toasts'
@@ -14,18 +14,20 @@ export function Dialogs({ ask, close }: { ask: Ask | null; close: () => void }) 
   if (!ask) return null
   if (ask.kind === 'settings') return <Settings close={close} />
   if (ask.kind === 'move') return <Move ask={ask} close={close} />
-  if (ask.kind === 'rename' || ask.kind === 'new-folder' || ask.kind === 'rename-folder') return <Name ask={ask} close={close} />
+  if (ask.kind === 'rename' || ask.kind === 'rename-folder') return <Name ask={ask} close={close} />
   return <Confirm ask={ask} close={close} />
 }
 
+const shows = (view: View, id: string) => (view.name === 'mark' && view.id === id) || (view.name === 'file' && !view.root && view.path === id)
+
 type Of<K extends Ask['kind']> = Extract<Ask, { kind: K }>
 
-function Name({ ask, close }: { ask: Of<'rename' | 'new-folder' | 'rename-folder'>; close: () => void }) {
+function Name({ ask, close }: { ask: Of<'rename' | 'rename-folder'>; close: () => void }) {
   const { view, go, refresh } = useActions()
-  const [name, setName] = useState(ask.kind === 'rename' ? ask.mark.name : ask.kind === 'rename-folder' ? folderName(ask.folder) : '')
+  const [name, setName] = useState(ask.kind === 'rename' ? ask.mark.name : folderName(ask.folder))
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const words = { rename: ['Rename document', 'Rename'], 'new-folder': ['New folder', 'Create folder'], 'rename-folder': ['Rename folder', 'Rename'] }[ask.kind]
+  const words = { rename: ['Rename document', 'Rename'], 'rename-folder': ['Rename folder', 'Rename'] }[ask.kind]
   const save = async (e: FormEvent) => {
     e.preventDefault()
     if (!name.trim()) return setError('Enter a name.')
@@ -34,11 +36,7 @@ function Name({ ask, close }: { ask: Of<'rename' | 'new-folder' | 'rename-folder
       if (ask.kind === 'rename') {
         const { id } = await post<{ id: string }>('/api/mark/move', { id: ask.mark.id, name })
         await refresh()
-        if (view.name === 'mark' && view.id === ask.mark.id) go({ name: 'mark', id })
-      } else if (ask.kind === 'new-folder') {
-        const { id } = await post<{ id: string }>('/api/folder/create', { parent: ask.parent, name })
-        await refresh()
-        go({ name: 'folder', folder: id })
+        if (shows(view, ask.mark.id)) go(viewOf(id))
       } else {
         const { id } = await post<{ id: string }>('/api/folder/rename', { id: ask.folder, name })
         await refresh()
@@ -62,25 +60,31 @@ function Name({ ask, close }: { ask: Of<'rename' | 'new-folder' | 'rename-folder
   )
 }
 
+const NEW = '*'          // not allowed in a folder name, so it cannot be a real folder
+
 function Move({ ask, close }: { ask: Of<'move'>; close: () => void }) {
   const { state, view, go, refresh } = useActions()
   const [folder, setFolder] = useState(ask.mark.folder)
+  const [name, setName] = useState('')
+  const fresh = folder === NEW
   const toast = useToast()
   const save = async () => {
     try {
-      const { id } = await post<{ id: string }>('/api/mark/move', { id: ask.mark.id, folder })
+      const to = fresh ? (await post<{ id: string }>('/api/folder/create', { parent: '', name })).id : folder
+      const { id } = await post<{ id: string }>('/api/mark/move', { id: ask.mark.id, folder: to })
       await refresh()
-      if (view.name === 'mark' && view.id === ask.mark.id) go({ name: 'mark', id })
-      toast(`Moved to ${folderName(folder)}`)
+      if (shows(view, ask.mark.id)) go(viewOf(id))
+      toast(`Moved to ${folderName(to)}`)
       close()
     } catch (e) { toast(errorText(e), 'danger') }
   }
   return (
     <Dialog open size="sm" title="Move document" description={ask.mark.name} onOpenChange={(o) => !o && close()} footer={<>
       <Button variant="secondary" onClick={close}>Cancel</Button>
-      <Button onClick={save} disabled={folder === ask.mark.folder}>Move</Button></>}>
+      <Button onClick={save} disabled={folder === ask.mark.folder || (fresh && !name.trim())}>Move</Button></>}>
       <Select label="Folder" value={folder || '/'} onChange={(v) => setFolder(v === '/' ? '' : v)}
-        options={[{ value: '/', label: 'Library' }, ...state.folders.map((f) => ({ value: f, label: f.split('/').join(' / ') }))]} />
+        options={[{ value: '/', label: 'Library' }, ...state.folders.map((f) => ({ value: f, label: f.split('/').join(' / ') })), { value: NEW, label: 'New folder' }]} />
+      {fresh && <div className="move-name"><TextField label="Folder name" value={name} maxLength={120} autoFocus onChange={(e) => setName(e.target.value)} /></div>}
     </Dialog>
   )
 }
@@ -91,7 +95,9 @@ function Confirm({ ask, close }: { ask: Of<'delete' | 'delete-folder' | 'again'>
   const inside = ask.kind === 'delete-folder' ? state.marks.filter((m) => m.folder === ask.folder || m.folder.startsWith(`${ask.folder}/`)).length : 0
   const text = ask.kind === 'delete' ? {
     title: `Delete "${ask.mark.name}"?`, confirm: 'Move to Recycle Bin',
-    body: 'The document and its copy of the original go to the Recycle Bin. The file you added it from is not touched.',
+    body: ask.mark.id.toLowerCase().endsWith('.md')
+      ? 'The document and its copy of the original go to the Recycle Bin. The file you added it from is not touched.'
+      : 'The document goes to the Recycle Bin. The file it was made from is not touched.',
   } : ask.kind === 'delete-folder' ? {
     title: `Delete "${folderName(ask.folder)}"?`, confirm: 'Move to Recycle Bin',
     body: inside ? `The folder and ${plural(inside, 'document')} in it go to the Recycle Bin.` : 'The folder goes to the Recycle Bin.',
@@ -105,7 +111,7 @@ function Confirm({ ask, close }: { ask: Of<'delete' | 'delete-folder' | 'again'>
       if (ask.kind === 'again') await post('/api/conversion/again', { mark: ask.mark.id })
       else if (ask.kind === 'delete') {
         await post('/api/mark/delete', { id: ask.mark.id })
-        if (view.name === 'mark' && view.id === ask.mark.id) go({ name: 'folder', folder: ask.mark.folder })
+        if (shows(view, ask.mark.id)) go({ name: 'folder', folder: ask.mark.folder })
       } else {
         await post('/api/folder/delete', { id: ask.folder })
         go({ name: 'folder', folder: ask.folder.split('/').slice(0, -1).join('/') })

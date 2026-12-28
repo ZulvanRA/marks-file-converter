@@ -1010,6 +1010,19 @@ OLD_FORMATS = {".doc": ".docx", ".rtf": ".docx", ".odt": ".docx", ".ppt": ".pptx
                ".ods": ".xlsx", ".xlsb": ".xlsx"}
 
 
+def check(path):
+    """Refuse files that are empty, locked, or not what their name says."""
+    suffix = path.suffix.lower()
+    with open(path, "rb") as f:
+        head = f.read(8)
+    if not head:
+        raise ConvertError("This file is empty.")
+    if suffix in (".docx", ".docm", ".pptx", ".xlsx", ".xlsm") and head == b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1":
+        raise ConvertError("This file is locked with a password, or it is an old Office file with a new file extension.")
+    if suffix in (".docx", ".docm", ".pptx", ".xlsx", ".xlsm", ".epub") and not head.startswith(b"PK"):
+        raise ConvertError(f"This is not a real {suffix} file. It may be damaged, or renamed from another type.")
+
+
 def convert(path, folder="files", progress=None):
     """Convert one file in memory and return a Document. Raises ConvertError."""
     path = Path(path)
@@ -1020,14 +1033,7 @@ def convert(path, folder="files", progress=None):
         raise ConvertError(f"Marks cannot read {suffix} files." if suffix else "This file has no file type.")
     doc = Document(folder, progress=progress)
     try:
-        with open(path, "rb") as f:
-            head = f.read(8)
-        if not head:
-            raise ConvertError("This file is empty.")
-        if suffix in (".docx", ".docm", ".pptx", ".xlsx", ".xlsm") and head == b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1":
-            raise ConvertError("This file is locked with a password, or it is an old Office file with a new file extension.")
-        if suffix in (".docx", ".docm", ".pptx", ".xlsx", ".xlsm", ".epub") and not head.startswith(b"PK"):
-            raise ConvertError(f"This is not a real {suffix} file. It may be damaged, or renamed from another type.")
+        check(path)
         text = CONVERTERS[suffix](path, doc)
     except ConvertError:
         raise
