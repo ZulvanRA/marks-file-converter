@@ -1,0 +1,94 @@
+export type MarkSummary = {
+  id: string; name: string; folder: string; modified: number; created: number | null
+  favorite: boolean; type: string; toReview: number; hits?: number; snippet?: string
+}
+export type ReviewItem = { id: number; page: number | null; message: string; lines: string[]; reviewed: boolean }
+export type Mark = MarkSummary & {
+  text: string; version: string; reviews: ReviewItem[]; corrected: boolean
+  original: string | null; originalName: string | null
+}
+export type Conversion = {
+  id: string; name: string; size: number; folder: string; message: string; mark: string | null
+  status: 'queued' | 'converting' | 'done' | 'duplicate' | 'failed' | 'stopped'
+}
+export type Theme = 'system' | 'light' | 'dark'
+export type TextSize = 'small' | 'medium' | 'large'
+export type AppState = {
+  folders: string[]; marks: MarkSummary[]; recent: string[]; conversions: Conversion[]
+  version: string; native: boolean; types: string[]
+  settings: { theme: Theme; textSize: TextSize; library: string; synced: boolean }
+}
+export type OriginalPages = { name: string; pages: [number, number][] }
+
+export class ApiError extends Error {
+  status: number
+  constructor(message: string, status: number) {
+    super(message)
+    this.status = status
+  }
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  let answer: Response
+  try {
+    answer = await fetch(path, { ...init, headers: { 'X-Marks': '1', ...init?.headers } })
+  } catch {
+    throw new ApiError('Marks is not responding. Close it and open it again.', 0)
+  }
+  const data = await answer.json().catch(() => null)
+  if (!answer.ok) throw new ApiError(data?.error ?? 'Something went wrong. Try again.', answer.status)
+  return data as T
+}
+
+export const get = <T,>(path: string, query: Record<string, string> = {}) => {
+  const q = new URLSearchParams(query).toString()
+  return request<T>(q ? `${path}?${q}` : path)
+}
+
+export const post = <T = unknown,>(path: string, body: unknown = {}) =>
+  request<T>(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+
+export const upload = (file: File, folder: string) => {
+  const form = new FormData()
+  form.append('folder', folder)
+  form.append('file', file, file.name || 'document')
+  return request<string>('/api/add', { method: 'POST', body: form })
+}
+
+export const folderUrl = (path: string) => path.split('/').map(encodeURIComponent).join('/')
+export const errorText = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong. Try again.')
+export const isActive = (c: Conversion) => c.status === 'queued' || c.status === 'converting'
+export const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en')} ${n === 1 ? one : many}`
+
+export function when(seconds: number) {
+  const date = new Date(seconds * 1000)
+  const days = Math.floor((new Date().setHours(0, 0, 0, 0) - new Date(date).setHours(0, 0, 0, 0)) / 864e5)
+  if (days <= 0) return date.toLocaleTimeString('en', { hour: 'numeric', minute: '2-digit' })
+  if (days === 1) return 'Yesterday'
+  return date.toLocaleDateString('en', { day: 'numeric', month: 'short', year: days > 300 ? 'numeric' : undefined })
+}
+
+/** All files in a drop, including those inside dropped folders. */
+export async function droppedFiles(data: DataTransfer): Promise<File[]> {
+  // Both must be read before the first await: afterwards the browser empties the drop.
+  const items = [...data.items].filter((i) => i.kind === 'file').map((i) => ({ entry: i.webkitGetAsEntry(), file: i.getAsFile() }))
+  const out: File[] = []
+  const walk = async (entry: FileSystemEntry | null): Promise<void> => {
+    if (!entry) return
+    if (entry.isFile) {
+      out.push(await new Promise<File>((ok, no) => (entry as FileSystemFileEntry).file(ok, no)))
+      return
+    }
+    const reader = (entry as FileSystemDirectoryEntry).createReader()
+    for (;;) {
+      const some = await new Promise<FileSystemEntry[]>((ok, no) => reader.readEntries(ok, no))
+      if (!some.length) return
+      for (const child of some) await walk(child)
+    }
+  }
+  for (const { entry, file } of items) {
+    if (entry) await walk(entry)
+    else if (file) out.push(file)
+  }
+  return out
+}

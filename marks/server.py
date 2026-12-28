@@ -1,0 +1,352 @@
+"""The local web server behind the window. It answers only this computer, and
+only the window that was opened with the secret token."""
+import json
+import mimetypes
+import os
+import secrets
+import subprocess
+import threading
+import webbrowser
+from collections import OrderedDict
+from pathlib import Path
+from socketserver import ThreadingMixIn
+from wsgiref.simple_server import WSGIRequestHandler, WSGIServer, make_server
+
+import bottle
+
+from . import __version__
+from .conversions import Conversions
+from .converter import CONVERTERS
+from .export import export
+from .library import Conflict, Library, LibraryError, plain_markdown
+
+UI = Path(__file__).parent / "ui"
+PICTURES = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".svg"}
+CLOUD = ("onedrive", "dropbox", "google drive", "googledrive", "icloud", "box sync")
+DEFAULTS = {"library": "", "theme": "system", "textSize": "medium", "recent": []}
+
+
+class Settings:
+    def __init__(self, folder):
+        self.file = Path(folder) / "settings.json"
+        self.file.parent.mkdir(parents=True, exist_ok=True)
+        self.lock = threading.RLock()
+        try:
+            stored = json.loads(self.file.read_text("utf-8"))
+        except (OSError, ValueError):
+            stored = {}
+        self.values = {**DEFAULTS, **{k: v for k, v in stored.items() if k in DEFAULTS}} \
+            if isinstance(stored, dict) else dict(DEFAULTS)
+
+    def update(self, **values):
+        with self.lock:
+            self.values.update(values)
+            temp = self.file.with_suffix(".tmp")
+            temp.write_text(json.dumps(self.values, ensure_ascii=False, indent=2), "utf-8")
+            os.replace(temp, self.file)
+
+
+class Service:
+    """Everything the window can ask for."""
+
+    def __init__(self, data, native=None, token=None):
+        self.settings = Settings(data)
+        self.native = native                      # file dialogs; None when there is no window
+        self.token = token or secrets.token_urlsafe(32)
+        self.library = Library(self.settings.values["library"] or Path.home() / "Marks")
+        self.conversions = Conversions(lambda: self.library, Path(data) / "incoming")
+        self.pages, self.page_lock = OrderedDict(), threading.Lock()
+        self.app = self._routes()
+
+    # ---- requests
+
+    def _allowed(self):
+        request = bottle.request
+        host = request.get_header("Host", "").rsplit(":", 1)[0]
+        if host != "127.0.0.1":                   # a website that points its own name here
+            return False
+        given = request.get_cookie("marks") or request.query.get("token") or ""
+        if not secrets.compare_digest(given.encode(), self.token.encode()):
+            return False
+        # Another site cannot add this header, so it cannot change anything.
+        return request.method == "GET" or request.get_header("X-Marks") == "1"
+
+    def _routes(self):
+        app = bottle.Bottle()
+        bottle.BaseRequest.MEMFILE_MAX = 64 << 20
+        request, response = bottle.request, bottle.response
+
+        @app.hook("before_request")
+        def check():
+            if not self._allowed():
+                raise bottle.HTTPResponse("Not allowed", 403)
+
+        @app.hook("after_request")
+        def headers():
+            response.set_header("X-Content-Type-Options", "nosniff")
+            response.set_header("Referrer-Policy", "no-referrer")
+            response.set_header("Content-Security-Policy", (
+                "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; "
+                "img-src 'self' data: blob:; connect-src 'self'; base-uri 'none'; form-action 'none'; "
+                "frame-ancestors 'none'"))
+
+        def api(method, path):
+            def wrap(function):
+                def call(**kwargs):
+                    response.content_type = "application/json; charset=utf-8"
+                    response.set_header("Cache-Control", "no-store")
+                    try:
+                        body = request.json or {} if method == "POST" and request.content_type.startswith(
+                            "application/json") else {}
+                        return json.dumps(function(body, **kwargs), ensure_ascii=False)
+                    except Conflict as e:
+                        response.status = 409
+                        return json.dumps({"error": str(e)})
+                    except LibraryError as e:
+                        response.status = 400
+                        return json.dumps({"error": str(e)})
+                    except (KeyError, ValueError, TypeError) as e:
+                        response.status = 400
+                        return json.dumps({"error": f"Marks did not understand the request ({type(e).__name__})."})
+                    except OSError as e:
+                        response.status = 500
+                        return json.dumps({"error": f"Windows reported a problem: {e.strerror or e}"})
+                app.route(path, method, call)
+                return function
+            return wrap
+
+        def served(file, **kwargs):
+            """A file from the Library; a picture may never run scripts."""
+            answer = bottle.static_file(file.name, root=str(file.parent), **kwargs)
+            answer.set_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox")
+            answer.set_header("X-Content-Type-Options", "nosniff")
+            answer.set_header("Cache-Control", "no-cache")
+            return answer
+
+        # ---- pages and pictures
+
+        @app.get("/")
+        def index():
+            answer = bottle.static_file("index.html", root=str(UI))
+            if request.query.get("token"):
+                answer.set_cookie("marks", self.token, httponly=True, samesite="strict", path="/")
+            answer.set_header("Cache-Control", "no-store")
+            return answer
+
+        @app.get("/assets/<name:path>")
+        def asset(name):
+            return bottle.static_file(name, root=str(UI / "assets"), mimetype=mimetypes.guess_type(name)[0] or True)
+
+        @app.get("/files/<name:path>")
+        def picture(name):
+            try:
+                file = self.library.asset(name)
+            except LibraryError:
+                raise bottle.HTTPResponse("Not found", 404)
+            if file.suffix.lower() not in PICTURES:
+                raise bottle.HTTPResponse("Not found", 404)
+            return served(file)
+
+        @app.get("/original/page")
+        def original_page():
+            try:
+                file = self.library.original(request.query.getunicode("id"))
+                number, width = int(request.query.n or 1), min(max(int(request.query.w or 1000), 100), 2400)
+                data = self._page(file, number, width)
+            except (LibraryError, ValueError, IndexError):
+                raise bottle.HTTPResponse("Not found", 404)
+            response.content_type = "image/png"
+            response.set_header("Cache-Control", "private, max-age=600")
+            return data
+
+        # ---- reading
+
+        @api("GET", "/api/state")
+        def state(body):
+            values = self.settings.values
+            listing = self.library.listing()
+            known = {m["id"] for m in listing["marks"]}
+            return {**listing, "recent": [r for r in values["recent"] if r in known],
+                    "conversions": self.conversions.list(), "version": __version__, "native": bool(self.native),
+                    "types": sorted(CONVERTERS),
+                    "settings": {"theme": values["theme"], "textSize": values["textSize"],
+                                 "library": str(self.library.root), "synced": is_synced(self.library.root)}}
+
+        @api("GET", "/api/conversions")
+        def conversions(body):
+            return self.conversions.list()
+
+        @api("GET", "/api/mark")
+        def mark(body):
+            return self.library.read(request.query.getunicode("id"))
+
+        @api("GET", "/api/original")
+        def original(body):
+            return self._pages(self.library.original(request.query.getunicode("id")))
+
+        @api("GET", "/api/search")
+        def search(body):
+            return self.library.search(request.query.getunicode("q") or "")
+
+        # ---- changing
+
+        @api("POST", "/api/add")
+        def add(body):
+            file = request.files.get("file")
+            return self.conversions.add(file.raw_filename, file.file, request.forms.getunicode("folder") or "")
+
+        @api("POST", "/api/conversion/<action>")
+        def conversion(body, action):
+            if action == "clear":
+                self.conversions.clear()
+            elif action == "stop":
+                self.conversions.stop(body["id"])
+            elif action == "retry":
+                self.conversions.retry(body["id"])
+            elif action == "again":
+                self.conversions.again(body["mark"])
+            return self.conversions.list()
+
+        @api("POST", "/api/mark/save")
+        def save(body):
+            return {"version": self.library.correct(body["id"], body["text"], body["version"])}
+
+        @api("POST", "/api/mark/favorite")
+        def favorite(body):
+            self.library.set_favorite(body["id"], body["value"])
+
+        @api("POST", "/api/mark/reviewed")
+        def reviewed(body):
+            self.library.set_reviewed(body["id"], body.get("item"), body["value"])
+
+        @api("POST", "/api/mark/move")
+        def move(body):
+            new = self.library.move(body["id"], body.get("folder"), body.get("name"))
+            self._renamed(lambda r: new if r == body["id"] else r)
+            return {"id": new}
+
+        @api("POST", "/api/mark/delete")
+        def delete(body):
+            self.library.delete(body["id"])
+
+        @api("POST", "/api/mark/opened")
+        def opened(body):
+            recent = [body["id"], *(r for r in self.settings.values["recent"] if r != body["id"])]
+            self.settings.update(recent=recent[:20])
+
+        @api("POST", "/api/folder/create")
+        def create_folder(body):
+            return {"id": self.library.create_folder(body.get("parent"), body["name"])}
+
+        @api("POST", "/api/folder/rename")
+        def rename_folder(body):
+            old = body["id"]
+            new = self.library.rename_folder(old, body["name"])
+            self._renamed(lambda r: new + r[len(old):] if r.startswith(old + "/") else r)
+            return {"id": new}
+
+        @api("POST", "/api/folder/delete")
+        def delete_folder(body):
+            self.library.delete_folder(body["id"])
+
+        # ---- the computer
+
+        @api("POST", "/api/settings")
+        def settings(body):
+            allowed = {"theme": ("system", "light", "dark"), "textSize": ("small", "medium", "large")}
+            self.settings.update(**{k: v for k, v in body.items() if v in allowed.get(k, ())})
+
+        @api("POST", "/api/library/choose")
+        def choose(body):
+            if self.conversions.busy():
+                raise LibraryError("Wait until all files are converted, then change the folder.")
+            folder = self.native.choose_folder(str(self.library.root)) if self.native else None
+            if folder:
+                self.library = Library(folder)
+                self.settings.update(library=str(self.library.root), recent=[])
+            return {"changed": bool(folder)}
+
+        @api("POST", "/api/open")
+        def open_(body):
+            """Show something outside Marks."""
+            if body["what"] == "link":
+                if not str(body["url"]).lower().startswith(("https://", "http://", "mailto:")):
+                    raise LibraryError("Marks opens only web and email links.")
+                webbrowser.open(body["url"])
+            elif body["what"] == "library":
+                os.startfile(self.library.root)
+            elif body["what"] == "original":
+                os.startfile(self.library.original(body["id"]))
+            elif body["what"] == "folder":
+                subprocess.Popen(f'explorer /select,"{self.library.file(body["id"])}"')
+
+        @api("POST", "/api/export")
+        def export_(body):
+            info = self.library.read(body["id"])
+            kind = body["kind"]
+            if kind not in ("html", "pdf"):
+                raise ValueError(kind)
+            target = self.native.save_file(f"{info['name']}.{kind}", kind) if self.native else None
+            if not target:
+                return {"saved": None}
+            export(self.library, info["name"], body["html"], Path(target), kind)
+            return {"saved": str(target)}
+
+        return app
+
+    def _renamed(self, change):
+        self.settings.update(recent=[change(r) for r in self.settings.values["recent"]])
+
+    # ---- Originals. PyMuPDF must not be used by two threads at once.
+
+    def _pages(self, file):
+        """Sizes of the pages, or none if Marks has no picture of this type."""
+        if file.suffix.lower() not in (".pdf", *PICTURES, ".tif", ".tiff"):
+            return {"name": file.name, "pages": []}
+        import pymupdf
+        with self.page_lock:
+            pymupdf.TOOLS.mupdf_display_errors(False)
+            try:
+                with pymupdf.open(file) as pdf:
+                    return {"name": file.name, "pages": [[p.rect.width, p.rect.height] for p in pdf]}
+            except Exception:
+                return {"name": file.name, "pages": []}
+
+    def _page(self, file, number, width):
+        import pymupdf
+        key = (str(file), file.stat().st_mtime_ns, number, width)
+        with self.page_lock:
+            if key not in self.pages:
+                pymupdf.TOOLS.mupdf_display_errors(False)
+                with pymupdf.open(file) as pdf:
+                    page = pdf[number - 1]
+                    zoom = width / page.rect.width
+                    self.pages[key] = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), alpha=False).tobytes("png")
+                while len(self.pages) > 40:
+                    self.pages.popitem(last=False)
+            self.pages.move_to_end(key)
+            return self.pages[key]
+
+
+def is_synced(folder):
+    """Whether a cloud service probably uploads this folder."""
+    folder = str(folder).lower()
+    known = [os.environ.get(k, "").lower() for k in ("OneDrive", "OneDriveCommercial", "OneDriveConsumer")]
+    return any(k and (folder == k or folder.startswith(k + os.sep)) for k in known) or \
+        any(part.startswith(CLOUD) for part in Path(folder).parts)
+
+
+class _Server(ThreadingMixIn, WSGIServer):
+    daemon_threads = True
+
+
+class _Quiet(WSGIRequestHandler):
+    def log_message(self, *args):
+        pass
+
+
+def serve(service, port=0):
+    """Start in the background; returns the address to open."""
+    server = make_server("127.0.0.1", port, service.app, _Server, _Quiet)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return f"http://127.0.0.1:{server.server_port}/?token={service.token}"

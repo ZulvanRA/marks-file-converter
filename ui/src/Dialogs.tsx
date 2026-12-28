@@ -1,0 +1,151 @@
+import { useState, type FormEvent } from 'react'
+import { CloudAlert, FolderOpen } from 'lucide-react'
+import { Button } from '@/components/ui/button-clean'
+import { AlertDialog, Dialog } from '@/components/ui/dialog-clean'
+import { SegmentedControl } from '@/components/ui/segmented-control-clean'
+import { Select } from '@/components/ui/select-clean'
+import { TextField } from '@/components/ui/text-field-clean'
+import { folderName, useActions, type Ask } from './actions'
+import { errorText, plural, post, type TextSize, type Theme } from './api'
+import { Mascot } from './Mascot'
+import { useToast } from './Toasts'
+
+export function Dialogs({ ask, close }: { ask: Ask | null; close: () => void }) {
+  if (!ask) return null
+  if (ask.kind === 'settings') return <Settings close={close} />
+  if (ask.kind === 'move') return <Move ask={ask} close={close} />
+  if (ask.kind === 'rename' || ask.kind === 'new-folder' || ask.kind === 'rename-folder') return <Name ask={ask} close={close} />
+  return <Confirm ask={ask} close={close} />
+}
+
+type Of<K extends Ask['kind']> = Extract<Ask, { kind: K }>
+
+function Name({ ask, close }: { ask: Of<'rename' | 'new-folder' | 'rename-folder'>; close: () => void }) {
+  const { view, go, refresh } = useActions()
+  const [name, setName] = useState(ask.kind === 'rename' ? ask.mark.name : ask.kind === 'rename-folder' ? folderName(ask.folder) : '')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const words = { rename: ['Rename document', 'Rename'], 'new-folder': ['New folder', 'Create folder'], 'rename-folder': ['Rename folder', 'Rename'] }[ask.kind]
+  const save = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!name.trim()) return setError('Enter a name.')
+    setBusy(true)
+    try {
+      if (ask.kind === 'rename') {
+        const { id } = await post<{ id: string }>('/api/mark/move', { id: ask.mark.id, name })
+        await refresh()
+        if (view.name === 'mark' && view.id === ask.mark.id) go({ name: 'mark', id })
+      } else if (ask.kind === 'new-folder') {
+        const { id } = await post<{ id: string }>('/api/folder/create', { parent: ask.parent, name })
+        await refresh()
+        go({ name: 'folder', folder: id })
+      } else {
+        const { id } = await post<{ id: string }>('/api/folder/rename', { id: ask.folder, name })
+        await refresh()
+        go({ name: 'folder', folder: id })
+      }
+      close()
+    } catch (e) {
+      setError(errorText(e))
+      setBusy(false)
+    }
+  }
+  return (
+    <Dialog open size="sm" title={words[0]} onOpenChange={(o) => !o && close()} footer={<>
+      <Button variant="secondary" onClick={close}>Cancel</Button>
+      <Button type="submit" form="name-form" loading={busy}>{words[1]}</Button></>}>
+      <form id="name-form" onSubmit={save}>
+        <TextField label="Name" value={name} error={error || undefined} maxLength={120} spellCheck={false} autoComplete="off"
+          onFocus={(e) => e.target.select()} onChange={(e) => { setName(e.target.value); setError('') }} />
+      </form>
+    </Dialog>
+  )
+}
+
+function Move({ ask, close }: { ask: Of<'move'>; close: () => void }) {
+  const { state, view, go, refresh } = useActions()
+  const [folder, setFolder] = useState(ask.mark.folder)
+  const toast = useToast()
+  const save = async () => {
+    try {
+      const { id } = await post<{ id: string }>('/api/mark/move', { id: ask.mark.id, folder })
+      await refresh()
+      if (view.name === 'mark' && view.id === ask.mark.id) go({ name: 'mark', id })
+      toast(`Moved to ${folderName(folder)}`)
+      close()
+    } catch (e) { toast(errorText(e), 'danger') }
+  }
+  return (
+    <Dialog open size="sm" title="Move document" description={ask.mark.name} onOpenChange={(o) => !o && close()} footer={<>
+      <Button variant="secondary" onClick={close}>Cancel</Button>
+      <Button onClick={save} disabled={folder === ask.mark.folder}>Move</Button></>}>
+      <Select label="Folder" value={folder || '/'} onChange={(v) => setFolder(v === '/' ? '' : v)}
+        options={[{ value: '/', label: 'Library' }, ...state.folders.map((f) => ({ value: f, label: f.split('/').join(' / ') }))]} />
+    </Dialog>
+  )
+}
+
+function Confirm({ ask, close }: { ask: Of<'delete' | 'delete-folder' | 'again'>; close: () => void }) {
+  const { state, view, go, refresh } = useActions()
+  const toast = useToast()
+  const inside = ask.kind === 'delete-folder' ? state.marks.filter((m) => m.folder === ask.folder || m.folder.startsWith(`${ask.folder}/`)).length : 0
+  const text = ask.kind === 'delete' ? {
+    title: `Delete "${ask.mark.name}"?`, confirm: 'Move to Recycle Bin',
+    body: 'The document and its copy of the original go to the Recycle Bin. The file you added it from is not touched.',
+  } : ask.kind === 'delete-folder' ? {
+    title: `Delete "${folderName(ask.folder)}"?`, confirm: 'Move to Recycle Bin',
+    body: inside ? `The folder and ${plural(inside, 'document')} in it go to the Recycle Bin.` : 'The folder goes to the Recycle Bin.',
+  } : {
+    title: 'Convert again?', confirm: 'Convert again',
+    body: ask.mark.corrected ? 'Your corrections will be replaced by a new conversion. The current text is kept as a backup file next to the original.'
+      : 'The text is replaced by a new conversion. The current text is kept as a backup file next to the original.',
+  }
+  const run = async () => {
+    try {
+      if (ask.kind === 'again') await post('/api/conversion/again', { mark: ask.mark.id })
+      else if (ask.kind === 'delete') {
+        await post('/api/mark/delete', { id: ask.mark.id })
+        if (view.name === 'mark' && view.id === ask.mark.id) go({ name: 'folder', folder: ask.mark.folder })
+      } else {
+        await post('/api/folder/delete', { id: ask.folder })
+        go({ name: 'folder', folder: ask.folder.split('/').slice(0, -1).join('/') })
+      }
+      await refresh()
+    } catch (e) { toast(errorText(e), 'danger') }
+    close()
+  }
+  return <AlertDialog open danger={ask.kind !== 'again'} title={text.title} description={text.body} confirmLabel={text.confirm}
+    onConfirm={run} onOpenChange={(o) => !o && close()} />
+}
+
+function Settings({ close }: { close: () => void }) {
+  const { state, refresh, go } = useActions()
+  const toast = useToast()
+  const { theme, textSize, library, synced } = state.settings
+  const set = (values: object) => post('/api/settings', values).then(refresh).catch((e) => toast(errorText(e), 'danger'))
+  const choose = async () => {
+    try {
+      const { changed } = await post<{ changed: boolean }>('/api/library/choose')
+      if (changed) { go({ name: 'home' }); await refresh() }
+    } catch (e) { toast(errorText(e), 'danger') }
+  }
+  return (
+    <Dialog open size="md" title="Settings" onOpenChange={(o) => !o && close()} footer={<Button onClick={close}>Done</Button>}>
+      <div className="settings">
+        <div className="setting"><span id="set-theme">Theme</span>
+          <SegmentedControl<Theme> aria-labelledby="set-theme" value={theme} onChange={(v) => set({ theme: v })}
+            options={[{ value: 'system', label: 'Same as Windows' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }]} /></div>
+        <div className="setting"><span id="set-size">Text size in documents</span>
+          <SegmentedControl<TextSize> aria-labelledby="set-size" value={textSize} onChange={(v) => set({ textSize: v })}
+            options={[{ value: 'small', label: 'Small' }, { value: 'medium', label: 'Medium' }, { value: 'large', label: 'Large' }]} /></div>
+        <div className="setting setting-tall"><span>Library folder</span><code>{library}</code>
+          {synced && <p className="cloud"><CloudAlert size={16} aria-hidden />This folder looks like it is synced to the cloud, so your documents may be uploaded.</p>}
+          <div><Button size="sm" variant="secondary" onClick={choose}>Use another folder</Button>
+            <Button size="sm" variant="ghost" icon={<FolderOpen size={15} />} onClick={() => post('/api/open', { what: 'library' })}>Open in File Explorer</Button></div>
+          <small>Changing the folder does not move your documents.</small></div>
+        <div className="about"><Mascot size={44} />
+          <p>Marks {state.version}<br /><small>Uses PyMuPDF (AGPL-3.0), RapidOCR, affectUI and the Satoshi typeface by Indian Type Foundry.</small></p></div>
+      </div>
+    </Dialog>
+  )
+}

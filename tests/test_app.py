@@ -1,0 +1,207 @@
+import io
+import json
+import re
+import sys
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+import pytest
+
+sys.path[:0] = [str(Path(__file__).parent), str(Path(__file__).parents[1])]
+import make_samples as samples
+from marks import export, library as lib, server
+
+
+@pytest.fixture
+def library(tmp_path):
+    return lib.Library(tmp_path / "lib")
+
+
+def add(library, name="Report", text="# Title\n\n![x](marks-assets/image-1.png)\n", folder="", content=b"abc", reviews=()):
+    file = library.root.parent / "in.txt"
+    file.write_bytes(content)
+    return library.add(folder, name, text, {"image-1.png": b"png"}, list(reviews), file, "in.txt", str(content))
+
+
+def test_add_read_and_find(library):
+    mark = add(library, "a (b) é: c?", reviews=[{"page": 2, "message": "m", "lines": ["l"]}])
+    info = library.read(mark)
+    assert mark == "a (b) é c.md" and info["toReview"] == 1 and info["originalName"] == "in.txt"
+    link = re.search(r"\((.*?)/image-1", info["text"])[1]
+    assert library.asset(lib.Path(urllib.request.unquote(link)) / "image-1.png").read_bytes() == b"png"
+    assert library.find_original(str(b"abc")) == mark and library.find_original("x") is None
+    assert add(library, "a (b) é: c?") == "a (b) é c (2).md"
+
+
+def test_move_and_rename_keep_everything(library):
+    library.create_folder("", "Work")
+    mark = add(library)
+    library.set_favorite(mark, True)
+    moved = library.move(mark, folder="Work", name="New (1)")
+    info = library.read(moved)
+    assert moved == "Work/New (1).md" and info["favorite"] and library.original(moved).read_bytes() == b"abc"
+    assert "(New%20%281%29_files/image-1.png)" in info["text"]
+    assert [p.name for p in library.root.iterdir()] == ["Work"]
+    assert library.move(moved, name="NEW (1)") == "Work/NEW (1).md"
+    add(library, "Other")
+    assert library.move("Other.md", folder="Work", name="NEW (1)") == "Work/NEW (1) (2).md"
+    assert library.rename_folder("Work", "Job") == "Job" and len(library.listing()["marks"]) == 2
+
+
+def test_correction_conflict_and_backup(library):
+    mark = add(library)
+    version = library.read(mark)["version"]
+    new = library.correct(mark, "changed", version)
+    assert library.read(mark)["corrected"] and library.read(mark)["version"] == new
+    with pytest.raises(lib.Conflict):
+        library.correct(mark, "late", version)
+    library.replace(mark, "again", {}, [])
+    backups = list(library.assets(library.file(mark)).glob("backup*.md"))
+    assert backups[0].read_text() == "changed" and library.read(mark)["text"] == "again"
+    assert not library.read(mark)["corrected"] and len(library.listing()["marks"]) == 1
+
+
+@pytest.mark.parametrize("path", ["../x.md", "..\\x.md", "C:/Windows/x.md", "a/../../x.md", "", None])
+def test_nothing_outside_the_library(library, path):
+    (library.root.parent / "x.md").write_text("secret")
+    with pytest.raises(lib.LibraryError):
+        library.read(path)
+
+
+def test_plain_files_search_and_reviews(library):
+    (library.root / "mine.md").write_text("<!-- page 1 -->\n\nAnggaran **Sekolah** 2025\n", "utf-8")
+    add(library, "Sekolah", "nothing here", reviews=[{"page": 1, "message": "a"}, {"page": 2, "message": "b"}])
+    found = library.search("sekolah")
+    assert [f["name"] for f in found] == ["Sekolah", "mine"] and found[1]["snippet"] == "Anggaran Sekolah 2025"
+    assert library.search("anggaran 2025")[0]["name"] == "mine" and library.search("zzz") == [] == library.search(" ")
+    library.set_reviewed("Sekolah.md", 1, True)
+    assert library.read("Sekolah.md")["toReview"] == 1
+    library.set_reviewed("Sekolah.md", None, True)
+    assert library.read("Sekolah.md")["toReview"] == 0
+
+
+def test_delete_uses_recycle_bin(library, monkeypatch):
+    gone = []
+    monkeypatch.setattr(lib, "send2trash", gone.extend)
+    library.delete(add(library))
+    assert [Path(p).name for p in gone] == ["Report.md", "Report_files"]
+    with pytest.raises(lib.LibraryError):
+        library.delete_folder("")
+
+
+@pytest.mark.parametrize("name,clean", [("CON", "CON_"), (" a/b\\c. ", "a b c"), ("x" * 300, "x" * 120)])
+def test_names(name, clean):
+    assert lib.clean_name(name) == clean
+
+
+# ---- the server
+
+
+class FakeWindow:
+    def __init__(self, folder):
+        self.folder = folder
+
+    def save_file(self, name, kind):
+        return str(self.folder / name)
+
+
+@pytest.fixture
+def site(tmp_path):
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data" / "settings.json").write_text(json.dumps({"library": str(tmp_path / "lib")}))
+    service = server.Service(tmp_path / "data", FakeWindow(tmp_path))
+    address = server.serve(service)
+    base, token = address.split("/?token=")
+
+    def call(path, body=None, headers=None, raw=False, data=None):
+        h = {"Cookie": f"marks={token}", "X-Marks": "1", **(headers or {})}
+        if body is not None:
+            data, h["Content-Type"] = json.dumps(body).encode(), "application/json"
+        try:
+            with urllib.request.urlopen(urllib.request.Request(base + path, data, h)) as r:
+                return r.status, r.read() if raw else json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            return e.code, e.read()
+
+    def upload(name, content, folder=""):
+        body = (f'--B\r\nContent-Disposition: form-data; name="folder"\r\n\r\n{folder}\r\n--B\r\n'
+                f'Content-Disposition: form-data; name="file"; filename="{name}"\r\n\r\n').encode() + content + b"\r\n--B--\r\n"
+        return call("/api/add", data=body, headers={"Content-Type": "multipart/form-data; boundary=B"})
+
+    def wait(seconds=60):
+        end = time.time() + seconds
+        while service.conversions.busy() and time.time() < end:
+            time.sleep(0.05)
+        return service.conversions.list()
+    call.upload, call.wait, call.service, call.base = upload, wait, service, base
+    yield call
+    service.conversions.close()
+
+
+def test_only_the_window_may_ask(site):
+    assert site("/api/state")[0] == 200
+    assert site("/api/state", headers={"Cookie": "marks=wrong"})[0] == 403
+    assert site("/api/state", headers={"Host": "evil.example"})[0] == 403
+    assert site("/api/mark/delete", {"id": "x"}, headers={"X-Marks": ""})[0] == 403
+    assert site("/files/../data/settings.json", raw=True)[0] == 404
+    assert site("/api/open", {"what": "link", "url": "file:///C:/Windows/notepad.exe"})[0] == 400
+
+
+def test_convert_from_upload_to_export(site, tmp_path):
+    made = samples.make_all(tmp_path / "samples")
+    assert site("/api/folder/create", {"name": "School"})[1] == {"id": "School"}
+    site.upload("Surat résumé.pdf", (made / "surat.pdf").read_bytes(), "School")
+    site.upload("word.docx", (made / "word.docx").read_bytes())
+    site.upload("kunci.pdf", (made / "kunci.pdf").read_bytes())
+    items = site.wait()
+    assert [i["status"] for i in items] == ["done", "done", "failed"], items
+    assert items[0]["mark"] == "School/Surat résumé.md" and "password" in items[2]["message"]
+
+    site.upload("copy.docx", (made / "word.docx").read_bytes())
+    same = site.wait()[-1]
+    assert same["status"] == "duplicate" and same["mark"] == "word.md"
+    site("/api/conversion/retry", {"id": same["id"]})
+    assert site.wait()[-1]["mark"] == "copy.md"
+
+    mark = urllib.request.quote("School/Surat résumé.md")
+    assert "Surat Keputusan" in site(f"/api/mark?id={mark}")[1]["text"]
+    assert len(site(f"/api/original?id={mark}")[1]["pages"]) == 1
+    assert site(f"/original/page?id={mark}&n=1&w=400", raw=True)[1].startswith(b"\x89PNG")
+    assert site(f"/original/page?id={mark}&n=9&w=400", raw=True)[0] == 404
+    assert site("/files/word_files/image-1.png", raw=True)[1].startswith(b"\x89PNG")
+    assert site("/files/word_files/original.docx", raw=True)[0] == 404
+
+    body = {"id": "word.md", "kind": "html", "html": '<h1>Hi é</h1><img src="/files/word_files/image-1.png">'}
+    saved = Path(site("/api/export", body)[1]["saved"])
+    assert "data:image/png;base64," in saved.read_text("utf-8")
+    saved = Path(site("/api/export", {**body, "kind": "pdf"})[1]["saved"])
+    import pymupdf
+    with pymupdf.open(saved) as pdf:
+        assert "Hi é" in pdf[0].get_text() and pdf[0].get_images()
+
+    site("/api/mark/opened", {"id": "word.md"})
+    site("/api/mark/move", {"id": "word.md", "name": "Annual"})
+    assert site("/api/state")[1]["recent"] == ["Annual.md"]
+    site("/api/conversion/again", {"mark": "Annual.md"})
+    assert site.wait()[-1]["mark"] == "Annual.md"
+
+
+def test_stop_and_continue(site, tmp_path):
+    made = samples.make_all(tmp_path / "samples")
+    site.upload("a.pdf", (made / "scan.pdf").read_bytes())
+    site.upload("b.txt", b"hello")
+    items = site.service.conversions.list()
+    time.sleep(1)
+    site("/api/conversion/stop", {"id": items[0]["id"]})
+    items = site.wait()
+    assert [i["status"] for i in items] == ["stopped", "done"]
+    site("/api/conversion/clear", {})
+    assert site.service.conversions.list() == []
+
+
+@pytest.mark.parametrize("path,synced", [("C:/Users/x/OneDrive - School/Documents", True), ("C:/Users/x/Dropbox/a", True),
+                                         ("C:/Users/x/Marks", False)])
+def test_synced(path, synced):
+    assert server.is_synced(Path(path)) == synced
