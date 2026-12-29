@@ -1,18 +1,25 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { Folder, FolderOpen, House, LibraryBig, PanelLeft, Plus, Search, Settings, Star } from 'lucide-react'
+import { ChevronDown, Folder, FolderOpen, House, LibraryBig, PanelLeft, Plus, Search, Settings, Star } from 'lucide-react'
 import { Button } from '@/components/ui/button-clean'
+import { DropdownMenu, type DropdownMenuItem } from '@/components/ui/dropdown-menu-clean'
 import { IconButton } from '@/components/ui/icon-button-clean'
 import { Kbd } from '@/components/ui/kbd-clean'
 import { Tooltip } from '@/components/ui/tooltip-clean'
 import { TreeView, type TreeNode } from '@/components/ui/tree-view-clean'
 import { useActions, viewOf } from './actions'
-import { TARGET_NAMES } from './api'
+import { TARGET_NAMES, type Target } from './api'
+import { iconType, toolName } from './Home'
 import { Mascot, TypeIcon } from './Mascot'
 
 export function Sidebar() {
   const { state, view, go, ask, pick, search, viewFolder, set } = useActions()
   const wide = state.settings.sidebar
-  const adding = `Add files as ${TARGET_NAMES[state.settings.target]}`       // the type is chosen on Home
+  const adding = `Add files as ${TARGET_NAMES[state.settings.target]}`
+  const types: DropdownMenuItem[] = [
+    ...(Object.keys(TARGET_NAMES) as Target[]).map((t) => ({
+      label: toolName(t), logo: <TypeIcon type={iconType(t)} size={18} />, checked: state.settings.target === t, onSelect: () => set({ target: t }) })),
+    { label: toolName('scan'), logo: <TypeIcon type="scan" size={18} />, divider: true, onSelect: () => go({ name: 'scan' }) },
+  ]
 
   const items = useMemo(() => {
     const folders = new Map<string, TreeNode>()
@@ -60,8 +67,12 @@ export function Sidebar() {
     <aside className="sidebar" data-wide={wide || undefined} aria-label="Sidebar">
       <div className="brand">{wide && <><Mascot size={28} /><span>Marks</span></>}{toggle}</div>
       {!wide && <button type="button" className="brand-small" aria-label="Marks, go to Home" onClick={() => go({ name: 'home' })}><Mascot size={30} /></button>}
-      {wide ? <Button className="add" icon={<Plus size={16} />} onClick={pick}>{adding}</Button>
-        : <Tooltip content={adding} side="right"><IconButton variant="primary" className="add-small" label={adding} icon={<Plus size={16} />} onClick={pick} /></Tooltip>}
+      <div className="add">
+        {wide ? <Button onClick={pick}>{adding}</Button>
+          : <Tooltip content={adding} side="right"><IconButton variant="primary" label={adding} icon={<Plus size={16} />} onClick={pick} /></Tooltip>}
+        <DropdownMenu title="Add files as" align={wide ? 'end' : 'start'} width={200} items={types}
+          trigger={({ triggerProps }) => <IconButton variant={wide ? 'primary' : 'ghost'} label="Change what files turn into" icon={<ChevronDown size={16} />} {...triggerProps} />} />
+      </div>
       <nav aria-label="Main">
         {link('Search', <Search size={16} />, search, false, <Kbd keys={['Ctrl', 'K']} platform="other" />)}
         {link('Home', <House size={16} />, () => go({ name: 'home' }), view.name === 'home' || view.name === 'scan')}

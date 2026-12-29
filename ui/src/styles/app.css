@@ -46,7 +46,8 @@ main { min-width: 0; min-height: 0; margin: 6px 6px 6px 0; overflow: hidden; bor
 .brand { display: flex; align-items: center; gap: 9px; min-height: 32px; font-size: 17px; font-weight: 800; letter-spacing: -.02em; }
 .sidebar[data-wide] .brand { padding-left: 6px; } .brand > span:not([class]) { flex: 1; }
 .brand-small { padding: 2px; border: 0; border-radius: var(--aui-radius); background: none; cursor: pointer; }
-.sidebar .add { width: 100%; }
+.sidebar .add { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.sidebar[data-wide] .add { flex-direction: row; } .sidebar[data-wide] .add > :first-child { flex: 1; min-width: 0; }
 .sidebar nav { display: grid; gap: 1px; justify-items: center; } .sidebar[data-wide] nav { justify-items: stretch; }
 .nav-link { display: flex; align-items: center; justify-content: center; gap: 10px; width: 34px; height: 32px; padding: 0; border: 0; border-radius: var(--aui-radius); background: none; color: var(--aui-muted); text-align: left; cursor: pointer; transition: var(--press); }
 .nav-link:active { scale: .97; }

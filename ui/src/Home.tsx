@@ -17,6 +17,7 @@ const ABOUT: Record<Target, string> = {
 export const iconType = (target: Target) => (target === 'markdown' ? 'md' : target)
 
 type Tool = Target | 'scan'
+export const toolName = (t: Tool) => (t === 'scan' ? 'Image to text' : t === 'images' ? 'Page images' : TARGET_NAMES[t])
 
 /** The tools side by side: what files turn into, and Image to text. */
 export function Home({ dragging, pickFolder, picture, setPicture, choosePicture }: {
@@ -40,7 +41,7 @@ export function Home({ dragging, pickFolder, picture, setPicture, choosePicture 
     <div className="page home">
       <div className="targets"><SegmentedControl<Tool> aria-label="What to do" variant="tray" size="lg" value={scanning ? 'scan' : target} onChange={choose}
         options={(['markdown', 'pdf', 'excel', 'images', 'scan'] as const).map((t) => ({
-          value: t, label: t === 'scan' ? 'Image to text' : t === 'images' ? 'Page images' : TARGET_NAMES[t], icon: <TypeIcon type={t === 'scan' ? t : iconType(t)} size={18} /> }))} /></div>
+          value: t, label: toolName(t), icon: <TypeIcon type={t === 'scan' ? t : iconType(t)} size={18} /> }))} /></div>
       {scanning ? <ScanHero problem={problem} choose={choosePicture} dragging={dragging} /> : <section className="hero" data-dragging={dragging || undefined} data-tone={toneOf(iconType(target))}>
         <Mascot size={148} follow tone={toneOf(iconType(target))} mood={dragging ? 'wide' : busy ? 'working' : 'idle'} />
         <div className="hero-text">
