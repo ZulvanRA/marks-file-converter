@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
-import { ArrowRightLeft, Ellipsis, ExternalLink } from 'lucide-react'
+import { ArrowRightLeft, Ellipsis, ExternalLink, ScanText } from 'lucide-react'
 import { Button } from '@/components/ui/button-clean'
 import { DropdownMenu, type DropdownMenuItem } from '@/components/ui/dropdown-menu-clean'
 import { IconButton } from '@/components/ui/icon-button-clean'
@@ -7,6 +7,7 @@ import { useActions } from './actions'
 import { errorText, get, post, TARGET_NAMES, type Mark, type Shown, type Target } from './api'
 import { Markdown } from './Markdown'
 import { Mascot, toneOf, TypeIcon } from './Mascot'
+import { isPicture } from './Scan'
 import { useToast } from './Toasts'
 
 const slow = /^(doc|rtf|odt|ppt|odp)/
@@ -70,7 +71,7 @@ export function useTargets() {
 
 /** A document that is not a Mark: in the Library, or in a folder the user looks into. */
 export function FileView({ root, path }: { root: string; path: string }) {
-  const { state, go, ask } = useActions()
+  const { state, go, ask, readPicture } = useActions()
   const toast = useToast()
   const targets = useTargets()
   const shown = useShown({ root, path })
@@ -101,6 +102,7 @@ export function FileView({ root, path }: { root: string; path: string }) {
                 { label: 'Delete', danger: true, divider: true, onSelect: () => ask({ kind: 'delete', mark }) },
               ] : []),
             ]} />
+          {isPicture(file) && <Button variant="secondary" icon={<ScanText size={15} />} onClick={() => readPicture(root, path)}>Copy text</Button>}
           <DropdownMenu align="end" aria-label="Turn into" items={targets(root, path, type)}
             trigger={({ triggerProps }) => <Button icon={<ArrowRightLeft size={15} />} {...triggerProps}>Turn into</Button>} />
         </div>

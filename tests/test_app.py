@@ -278,3 +278,21 @@ def test_combine_uploads_and_documents(site, tmp_path):
     for bad in ([7], [{"root": root, "path": "../in.txt"}], ["x"], [], 3, [-1]):
         assert send(bad)[0] == 400, bad
     assert (desk / "a.txt").read_text() == "from the folder"
+
+
+def test_scan_stores_nothing(site, tmp_path):
+    from test_scan import poster
+    poster(tmp_path / "in.png")
+    before = {p for p in (tmp_path / "lib").rglob("*")}
+
+    def send(name, data):
+        body = f'--B\r\nContent-Disposition: form-data; name="file"; filename="{name}"\r\n\r\n'.encode() + data + b"\r\n--B--\r\n"
+        return site("/api/scan", data=body, headers={"Content-Type": "multipart/form-data; boundary=B"})
+    status, found = send("in.png", (tmp_path / "in.png").read_bytes())
+    assert status == 200 and found["codes"][0]["text"].startswith("https://example.com") and found["lines"]
+    assert site(f"/scan/{found['key']}", raw=True)[1] == (tmp_path / "in.png").read_bytes()
+    assert site("/scan/nope", raw=True)[0] == 404
+    assert send("in.png", b"not a picture")[0] == 400 and send("in.pdf", b"%PDF")[0] == 400
+    assert site("/api/scan", {"root": "", "path": "../in.png"})[0] == 400
+    assert {p for p in (tmp_path / "lib").rglob("*")} == before and not list((tmp_path / "data").rglob("scan-*"))
+    assert site("/api/state")[1]["conversions"] == []

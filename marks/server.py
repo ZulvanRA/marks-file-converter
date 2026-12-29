@@ -28,7 +28,7 @@ UI = Path(__file__).parent / "ui"
 PICTURES = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".svg"}
 CLOUD = ("onedrive", "dropbox", "google drive", "googledrive", "icloud", "box sync")
 DEFAULTS = {"library": "", "theme": "system", "textSize": "medium", "recent": [], "favorites": [],
-            "folders": [], "sidebar": True, "target": "markdown"}
+            "folders": [], "sidebar": True, "target": "markdown", "scanFields": "separate"}
 
 
 class Settings:
@@ -60,6 +60,7 @@ class Service:
         self.token = token or secrets.token_urlsafe(32)
         self.library = Library(self.settings.values["library"] or Path.home() / "Marks", DOCUMENTS)
         self.previews, self.preview_turn = Previews(Path(data) / "previews"), 0
+        self.scans, self.scan_turn = OrderedDict(), 0                 # pictures on show in Image to text
         self.conversions = Conversions(lambda: self.library, Path(data) / "incoming")
         self.pages, self.page_lock = OrderedDict(), threading.Lock()
         self.app = self._routes()
@@ -166,6 +167,15 @@ class Service:
             response.set_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox")
             return data
 
+        @app.get("/scan/<key>")
+        def scanned(key):
+            kind, data = self.scans.get(key, (None, None))
+            if not data:
+                raise bottle.HTTPResponse("Not found", 404)
+            response.content_type = kind
+            response.set_header("Cache-Control", "private, max-age=600")
+            return data
+
         @app.get("/page")
         def page():
             try:
@@ -194,6 +204,7 @@ class Service:
                     "targets": TARGETS, "views": [{"root": f.key, "name": f.name, "path": str(f.root)} for f in self.folders()],
                     "settings": {"theme": values["theme"], "textSize": values["textSize"],
                                  "sidebar": bool(values["sidebar"]),
+                                 "scanFields": "joined" if values["scanFields"] == "joined" else "separate",
                                  "target": values["target"] if values["target"] in TARGETS else "markdown",
                                  "library": str(self.library.root), "synced": is_synced(self.library.root)}}
 
@@ -219,6 +230,16 @@ class Service:
         @api("GET", "/api/search")
         def search(body):
             return self.library.search(request.query.getunicode("q") or "")
+
+        @api("POST", "/api/scan")
+        def scan(body):
+            """The text and codes in a picture that is sent, or that Marks can already see."""
+            upload = request.files.get("file")
+            if upload:
+                return self._scan(upload.raw_filename, upload.file)
+            path = self._file(body["root"], body["path"])
+            with open(path, "rb") as stream:
+                return self._scan(path.name, stream)
 
         # ---- changing
 
@@ -330,7 +351,7 @@ class Service:
         @api("POST", "/api/settings")
         def settings(body):
             allowed = {"theme": ("system", "light", "dark"), "textSize": ("small", "medium", "large"),
-                       "sidebar": (True, False), "target": tuple(TARGETS)}
+                       "sidebar": (True, False), "target": tuple(TARGETS), "scanFields": ("separate", "joined")}
             self.settings.update(**{k: v for k, v in body.items() if v in allowed.get(k, ())})
 
         @api("POST", "/api/library/choose")
@@ -390,6 +411,24 @@ class Service:
     def _file(self, root, path):
         """A document in the Library (no root) or in a folder the user opened."""
         return self._folder(root).file(path) if root else self.library.document(path)
+
+    def _scan(self, name, stream):
+        self.scan_turn += 1                        # a newer picture replaces one that is still being read
+        turn, key = self.scan_turn, secrets.token_hex(8)
+        file = self.previews.folder / f"scan-{key}{Path(name).suffix.lower()}"
+        file.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            with open(file, "wb") as out:
+                shutil.copyfileobj(stream, out, 1 << 20)
+            found = self.previews.engine.run(file, "scan", stopping=lambda: turn != self.scan_turn)
+        except Stopped:
+            raise LibraryError("Another picture was opened.")
+        finally:
+            file.unlink(missing_ok=True)
+        self.scans[key] = (found.pop("type"), found.pop("data"))
+        while len(self.scans) > 3:
+            self.scans.popitem(last=False)
+        return {"key": key, "name": Path(name).name, **found}
 
     def _view(self, file, original=False):
         kind = file.suffix.lower()

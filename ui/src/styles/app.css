@@ -215,6 +215,29 @@ body .ui-tfc[data-invalid] .ui-tfc__box:focus-within { outline-color: var(--ui-t
 .stage-note { margin: 0; color: var(--aui-muted); }
 .stage .stage-problem { color: var(--aui-danger, #c4320a); } .dark .stage .stage-problem { color: #ff8a7a; }
 
+/* ---- text in a picture
+   The fields keep one height: if they grew, the picture would move away under the pointer. */
+.scan .reader-title p { color: var(--aui-muted); font-size: 12.5px; }
+.scan-view { flex: 1; min-height: 0; display: grid; padding: 16px; overflow: auto; background: var(--aui-subtle); }
+.scan-sheet { position: relative; margin: auto; }
+.scan-sheet img, .scan-sheet svg { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+.scan-sheet svg { cursor: default; user-select: none; touch-action: none; } .scan-sheet svg[data-dragging] { cursor: text; }
+.scan-dim { fill: rgba(20, 20, 24, .5); pointer-events: none; }
+.scan-line { fill: transparent; cursor: text; outline: none; } .scan-line:hover { fill: rgba(10, 95, 232, .12); }
+.scan-code { fill: rgba(10, 95, 232, .06); stroke: #0a5fe8; cursor: pointer; outline: none; } .scan-code:hover { fill: rgba(10, 95, 232, .18); }
+.scan-line:focus-visible, .scan-code:focus-visible { stroke: #ff9f2e; }
+.scan-marks { pointer-events: none; } .scan-marks polygon { fill: rgba(10, 95, 232, .32); stroke: none; }
+.scan-marks [data-warm] polygon { stroke: #0a5fe8; }
+.scan-marks circle { fill: #0a5fe8; } .scan-marks text { fill: #fff; font-weight: 700; text-anchor: middle; dominant-baseline: central; }
+.scan-fields { flex: none; display: flex; flex-direction: column; height: clamp(170px, 30%, 300px); border-top: 1px solid var(--aui-border); }
+.scan-fields header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 14px 10px 20px; } .scan-fields h2 { flex: 1; font-size: 14px; font-weight: 700; }
+.scan-hint { padding: 2px 20px 18px; color: var(--aui-muted); }
+.scan-fields ul { display: grid; align-content: start; gap: 8px; min-height: 0; overflow: auto; padding: 2px 14px 14px 20px; }
+.scan-fields li { display: flex; align-items: flex-start; gap: 6px; }
+.scan-fields textarea { flex: 1; min-width: 0; max-height: 180px; padding: 6px 10px; border: 1px solid var(--aui-border-strong); border-radius: var(--aui-radius); background: var(--page); color: inherit; font: inherit; line-height: 1.45; resize: none; field-sizing: content; }
+.scan-fields textarea:focus { outline: 2px solid var(--aui-focus); outline-offset: -1px; }
+.scan-number { display: grid; place-items: center; flex: none; width: 20px; height: 20px; margin-top: 7px; border-radius: 99px; background: var(--aui-primary); color: #fff; font-size: 11.5px; font-weight: 700; }
+
 /* ---- mascot */
 .mascot { display: block; overflow: visible; }
 .mascot-pupil { translate: var(--look-x, 0) var(--look-y, 0); transition: translate .12s ease-out; }

@@ -2,7 +2,7 @@ import { createContext, useContext } from 'react'
 import type { AppState, Mark, MarkSummary, Target } from './api'
 
 export type View =
-  | { name: 'home' } | { name: 'favorites' }
+  | { name: 'home' } | { name: 'favorites' } | { name: 'scan' }
   | { name: 'folder'; folder: string } | { name: 'mark'; id: string; find?: string }
   /** A document that is not Markdown. `root` is empty for the Library. */
   | { name: 'file'; root: string; path: string }
@@ -25,6 +25,8 @@ export type Actions = {
   pick: () => void
   search: () => void
   viewFolder: () => void
+  /** Opens a picture that Marks can already see in Image to text. */
+  readPicture: (root: string, path: string) => void
   convert: (root: string, path: string, target: Target) => void
   set: (values: Partial<AppState['settings']>) => void
   favorite: (mark: MarkSummary) => void

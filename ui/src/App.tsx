@@ -8,6 +8,7 @@ import { Mascot, toneOf } from './Mascot'
 import { OutsidePage } from './Outside'
 import { Palette } from './Palette'
 import { Reader } from './Reader'
+import { isPicture, PICTURES, ScanPage, type Picture } from './Scan'
 import { Sidebar } from './Sidebar'
 import { Stage, type Draft, type Staged } from './Stage'
 import { Toasts, useToast } from './Toasts'
@@ -28,10 +29,13 @@ function Marks() {
   const [dragging, setDragging] = useState(false)
   const files = useRef<HTMLInputElement>(null)
   const folder = useRef<HTMLInputElement>(null)
+  const pictures = useRef<HTMLInputElement>(null)
+  const [picture, setPicture] = useState<Picture | null>(null)      // in Image to text
   const guard = useRef<Actions['guard']['current']>(null)
   const alone = useRef<string | null>(null)            // a single file that opens when it is ready
   const [draft, setDraft] = useState<Draft | null>(null)      // files that wait to become one PDF
   const drafts = useRef(new Map<string, Draft>())      // of PDFs in the making, to change them if one fails
+  const addRef = useRef<(list: File[]) => Promise<void>>(async () => {})
   const now = useRef({ view, state, draft })
   now.current = { view, state, draft }
 
@@ -80,6 +84,16 @@ function Marks() {
 
   const stage = useCallback((items: Staged[], folder: string, skipped = 0) =>
     setDraft((d) => (d ? { ...d, skipped, items: [...d.items, ...items] } : { items, folder, skipped })), [])
+  const readFile = useCallback((list: File[]) => {
+    const file = list.find((f) => isPicture(f.name))
+    if (!file) return toast('Image to text reads PNG, JPG, WebP, BMP and TIFF pictures.', 'danger')
+    if (list.length > 1) toast('Only the first picture was opened')
+    setPicture({ id: crypto.randomUUID(), file })
+  }, [toast])
+  /** Files that are dropped or pasted go to what is on the screen. */
+  const receive = useCallback((list: File[]) => {
+    if (now.current.view.name === 'scan' && !now.current.draft) { if (list.length) readFile(list) } else void addRef.current(list)
+  }, [readFile])
   const add = useCallback(async (list: File[]) => {
     const { state, view, draft } = now.current
     if (!state || !list.length) return
@@ -104,6 +118,8 @@ function Marks() {
     }
   }, [poll, toast, stage])
 
+  addRef.current = add
+
   useEffect(() => {
     let depth = 0
     const has = (e: DragEvent) => !!e.dataTransfer?.types.includes('Files')
@@ -115,7 +131,7 @@ function Marks() {
       e.preventDefault()
       depth = 0
       setDragging(false)
-      droppedFiles(e.dataTransfer!).then(add).catch(() => toast('Those files could not be read. Try adding them with Add files.', 'danger'))
+      droppedFiles(e.dataTransfer!).then(receive).catch(() => toast('Those files could not be read. Try adding them with Add files.', 'danger'))
     }
     const paste = (e: ClipboardEvent) => {
       const list = [...(e.clipboardData?.files ?? [])]
@@ -123,7 +139,7 @@ function Marks() {
       if ((e.target as HTMLElement).closest?.('input') && e.clipboardData?.getData('text')) return
       e.preventDefault()
       const stamp = new Date().toLocaleString('sv').replace(/:/g, '.')
-      void add(list.map((f) => (f.name === 'image.png' ? new File([f], `Screenshot ${stamp}.png`, { type: f.type }) : f)))
+      receive(list.map((f) => (f.name === 'image.png' ? new File([f], `Screenshot ${stamp}.png`, { type: f.type }) : f)))
     }
     const keys = (e: KeyboardEvent) => {
       if (e.ctrlKey && e.key.toLowerCase() === 'k') { e.preventDefault(); if (!document.querySelector('dialog[open]')) setPalette(true) }
@@ -134,7 +150,7 @@ function Marks() {
       ['dragover', over as EventListener], ['drop', drop as EventListener], ['paste', paste as EventListener], ['keydown', keys as EventListener]]
     list.forEach(([n, f]) => addEventListener(n, f))
     return () => list.forEach(([n, f]) => removeEventListener(n, f))
-  }, [add, toast, set])
+  }, [receive, toast, set])
 
   // ---- theme
   const theme = state?.settings.theme ?? 'system'
@@ -169,6 +185,7 @@ function Marks() {
   const closePalette = useCallback(() => setPalette(false), [])
   const actions = useMemo<Actions | null>(() => state && {
     state, view, go, ask: setAsk, refresh, add, favorite, guard, set, viewFolder: () => void viewFolder(), convert: (r, p, t) => void convert(r, p, t),
+    readPicture: (root, path) => { setPicture({ id: crypto.randomUUID(), root, path }); go({ name: 'scan' }) },
     pick: () => files.current?.click(), search: () => setPalette(true),
   }, [state, view, go, refresh, add, favorite, set, viewFolder, convert])
 
@@ -185,16 +202,18 @@ function Marks() {
           {view.name === 'home' ? <Home dragging={dragging} pickFolder={() => folder.current?.click()} />
             : view.name === 'mark' ? <Reader key={view.id} id={view.id} find={view.find} />
             : view.name === 'file' ? <FileView key={view.root + view.path} root={view.root} path={view.path} />
+            : view.name === 'scan' ? <ScanPage picture={picture} open={setPicture} choose={() => pictures.current?.click()} dragging={dragging} />
             : view.name === 'outside' ? <OutsidePage root={view.root} path={view.path} /> : <ListPage />}
         </main>
       </div>
-      {dragging && !draft && view.name !== 'home' && <div className="drop"><Mascot size={140} mood="wide" tone={toneOf(iconType(target))} /><strong>Drop to turn into {TARGET_NAMES[target]}{place}</strong></div>}
+      {dragging && !draft && view.name !== 'home' && !(view.name === 'scan' && !picture) && <div className="drop"><Mascot size={140} mood="wide" tone={view.name === 'scan' ? 'purple' : toneOf(iconType(target))} /><strong>{view.name === 'scan' ? 'Drop to read the text' : `Drop to turn into ${TARGET_NAMES[target]}${place}`}</strong></div>}
       {draft && <Stage draft={draft} change={setDraft} close={() => setDraft(null)} dragging={dragging}
         started={(ids, made) => { ids.forEach((id) => drafts.current.set(id, made)); alone.current = ids[0] ?? null; setDraft(null); void poll() }} />}
       <Tray poll={() => void poll()} edit={(id) => (drafts.current.has(id) ? () => setDraft(drafts.current.get(id)!) : undefined)} />
       {palette && <Palette close={closePalette} />}
       <Dialogs ask={ask} close={() => setAsk(null)} />
       <input ref={files} type="file" multiple hidden accept={(draft || target === 'pdf' ? [...state.targets.pdf, '.pdf'] : state.targets[target]).join(',')} onChange={chosen} />
+      <input ref={pictures} type="file" hidden accept={PICTURES} onChange={(e) => { const list = [...(e.target.files ?? [])]; e.target.value = ''; if (list.length) readFile(list) }} />
       <input ref={(el) => { folder.current = el; el?.setAttribute('webkitdirectory', '') }} type="file" hidden onChange={chosen} />
     </ActionsContext.Provider>
   )

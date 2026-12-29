@@ -24,6 +24,10 @@ _Avoid_: Import, job, task
 The type a **Conversion** makes: Markdown, PDF, Excel or Images. Only Markdown makes a **Mark**.
 _Avoid_: Output format, export type
 
+**Highlight**:
+A piece of text or one code that the user marks in a picture to copy it. It is never stored.
+_Avoid_: Selection, scan result, annotation
+
 **Viewed Folder**:
 A folder outside the **Library** that the user looks into. Marks shows its documents and never changes them.
 _Avoid_: Import, watched folder, workspace

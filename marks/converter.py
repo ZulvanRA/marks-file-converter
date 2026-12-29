@@ -364,8 +364,8 @@ class PageReader:
         return len(text) < 100 and area > 0.5 * abs(page.rect)
 
     @classmethod
-    def read(cls, img):
-        """Image array -> [(box, text, score)]"""
+    def read(cls, img, words=False):
+        """Image array -> [(box, text, score)], with `words` also [(word, score, box)] of each line"""
         if cls.engine is None:
             from rapidocr import RapidOCR
             # Without the direction classifier, upside-down text scores low and is noticed.
@@ -379,10 +379,16 @@ class PageReader:
                 # The engine shrinks long pictures, so read a strip in parts; cut in an empty gap.
                 first = top + tile * 2 // 3
                 end = first + int(np.argmin(img[first:top + tile].std(axis=(1, 2))))
-            result = cls.engine(np.ascontiguousarray(img[top:end]))
+            result = cls.engine(np.ascontiguousarray(img[top:end]), return_word_box=words)
             if result.boxes is not None and result.txts is not None:
-                lines += [([(x, y + top) for x, y in box], text, score)
-                          for box, text, score in zip(result.boxes, result.txts, result.scores)]
+                found = [([(x, y + top) for x, y in box], text, score)
+                         for box, text, score in zip(result.boxes, result.txts, result.scores)]
+                if words:
+                    # Without words for every line, nobody knows which words belong where.
+                    split = result.word_results if len(result.word_results or ()) == len(found) else [()] * len(found)
+                    found = [(*line, [(w, s, b and [(x, y + top) for x, y in b]) for w, s, b in parts if w])
+                             for line, parts in zip(found, split)]
+                lines += found
             top = end
         return lines
 

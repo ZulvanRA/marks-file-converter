@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { Folder, FolderOpen, FolderSearch, House, LibraryBig, PanelLeft, Plus, Search, Settings, Star } from 'lucide-react'
+import { Folder, FolderOpen, FolderSearch, House, LibraryBig, PanelLeft, Plus, ScanText, Search, Settings, Star } from 'lucide-react'
 import { Button } from '@/components/ui/button-clean'
 import { IconButton } from '@/components/ui/icon-button-clean'
 import { Kbd } from '@/components/ui/kbd-clean'
@@ -63,6 +63,7 @@ export function Sidebar() {
       <nav aria-label="Main">
         {link('Search', <Search size={16} />, search, false, <Kbd keys={['Ctrl', 'K']} platform="other" />)}
         {link('Home', <House size={16} />, () => go({ name: 'home' }), view.name === 'home')}
+        {link('Image to text', <ScanText size={16} />, () => go({ name: 'scan' }), view.name === 'scan')}
         {link('Favorites', <Star size={16} />, () => go({ name: 'favorites' }), view.name === 'favorites')}
         {link('Library', <LibraryBig size={16} />, () => go({ name: 'folder', folder: '' }), view.name === 'folder' && !view.folder)}
         {link('View folder', <FolderSearch size={16} />, viewFolder, !wide && !!outside)}

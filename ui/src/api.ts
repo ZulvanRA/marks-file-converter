@@ -19,7 +19,7 @@ export type AppState = {
   folders: string[]; marks: MarkSummary[]; recent: string[]; conversions: Conversion[]
   version: string; native: boolean
   targets: Record<Target, string[]>; views: { root: string; name: string; path: string }[]
-  settings: { theme: Theme; textSize: TextSize; library: string; synced: boolean; sidebar: boolean; target: Target }
+  settings: { theme: Theme; textSize: TextSize; library: string; synced: boolean; sidebar: boolean; target: Target; scanFields: 'separate' | 'joined' }
 }
 export type Shown =
   | { kind: 'pages'; key: string; pages: [number, number][] }
@@ -75,6 +75,20 @@ export const combine = (items: { file?: File; root?: string; path?: string }[], 
   form.append('folder', folder)
   for (const { file } of items) if (file) form.append('file', file, file.name || 'document')
   return request<string>('/api/combine', { method: 'POST', body: form })
+}
+
+export type Point = [number, number]
+/** What is in a picture. Positions are polygons in the pixels of the picture. */
+export type Scanned = {
+  key: string; name: string; width: number; height: number; more: boolean
+  lines: { text: string; shape: Point[]; words: { start: number; end: number; shape: Point[] }[] }[]
+  codes: { text: string; kind: string; shape: Point[] }[]
+}
+export const scan = ({ file, root, path }: { file?: File; root?: string; path?: string }) => {
+  if (!file) return post<Scanned>('/api/scan', { root, path })
+  const form = new FormData()
+  form.append('file', file, file.name || 'picture.png')
+  return request<Scanned>('/api/scan', { method: 'POST', body: form })
 }
 
 export const folderUrl = (path: string) => path.split('/').map(encodeURIComponent).join('/')

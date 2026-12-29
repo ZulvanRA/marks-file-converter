@@ -16,7 +16,7 @@ class Stopped(Exception):
 
 def worker(connection):
     """Runs in the second process."""
-    from . import converter, targets
+    from . import converter, scan, targets
     while True:
         try:
             path, target, out = connection.recv()
@@ -27,6 +27,8 @@ def worker(connection):
             if target == "combine":
                 notes = targets.combine(path, out, say, lambda pid: connection.send(("helper", pid)))
                 connection.send(("done", notes))
+            elif target == "scan":
+                connection.send(("done", scan.scan(path, say)))
             elif target == "markdown":
                 doc = converter.convert(path, ASSETS, say)
                 connection.send(("done", (doc.markdown, doc.images, doc.reviews)))
