@@ -69,7 +69,7 @@ def main():
     service = Service(data_folder(), native)
     dark = service.settings.values["theme"] == "dark" or service.settings.values["theme"] == "system" and prefers_dark()
     webview.settings["ALLOW_DOWNLOADS"] = False
-    borderless = service.settings.values["window"] == "borderless"
+    borderless = service.settings.values["window"] != "windowed"
     # The page needs to know this before it can ask, or it would start in the wrong colour.
     address = f"{serve(service)}&dark={int(dark)}&borderless={int(borderless)}&sidebar={int(bool(service.settings.values['sidebar']))}"
     window = webview.create_window("Marks", address, width=1280, height=820, min_size=(860, 560),

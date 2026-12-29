@@ -325,7 +325,7 @@ def test_compress_saves_only_when_asked(site, tmp_path):
 
 
 def test_window_kind(site):
-    assert site("/api/state")[1]["settings"]["window"] == "windowed"
+    assert site("/api/state")[1]["settings"]["window"] == "borderless"
     assert site("/api/window", {"do": "maximize"})[1] == {"maximized": False}      # without a window of its own
     done = []
 
@@ -334,10 +334,10 @@ def test_window_kind(site):
         set = staticmethod(lambda **change: done.append(change))
         minimize = staticmethod(lambda: done.append("minimize"))
     site.service.native.frame = Frame()
-    site("/api/settings", {"window": "borderless"})
+    site("/api/settings", {"window": "windowed"})
     site("/api/settings", {"window": "round"})
-    assert site("/api/state")[1]["settings"]["window"] == "borderless"
+    assert site("/api/state")[1]["settings"]["window"] == "windowed"
     assert site("/api/window", {"do": "minimize"})[1] == {"maximized": True}
     site("/api/window", {"do": "color", "dark": True})
     site("/api/window", {"do": "set"})
-    assert done == [{"borderless": True}, {"borderless": True}, "minimize", {"dark": True}]
+    assert done == [{"borderless": False}, {"borderless": False}, "minimize", {"dark": True}]

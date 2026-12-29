@@ -146,7 +146,7 @@ function Settings({ close }: { close: () => void }) {
             options={[{ value: 'small', label: 'Small' }, { value: 'medium', label: 'Medium' }, { value: 'large', label: 'Large' }]} /></div>
         <div className="setting"><span id="set-window">Window</span>
           <SegmentedControl<'windowed' | 'borderless'> aria-labelledby="set-window" value={frame} onChange={(v) => set({ window: v })}
-            options={[{ value: 'windowed', label: 'Windowed' }, { value: 'borderless', label: 'Borderless' }]} /></div>
+            options={[{ value: 'borderless', label: 'Borderless' }, { value: 'windowed', label: 'Windowed' }]} /></div>
         <div className="setting setting-tall"><span>Library folder</span><code>{library}</code>
           {synced && <p className="cloud"><CloudAlert size={16} aria-hidden />This folder looks like it is synced to the cloud, so your documents may be uploaded.</p>}
           <div><Button size="sm" variant="secondary" onClick={choose}>Use another folder</Button>

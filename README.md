@@ -14,7 +14,7 @@ A Windows app that turns PDF, Word, Excel, PowerPoint, web pages, e-books, noteb
 - **Compare**: the original PDF or picture next to its Markdown. Word and PowerPoint originals show here when Microsoft Office is installed. Excel originals open in their own app.
 - **Edit**: `Ctrl+E`, save with `Ctrl+S`.
 - **Search** all documents with `Ctrl+K`. Close or open the sidebar with `Ctrl+B`.
-- **Window** (in Settings): *Windowed* has the title bar of Windows, *Borderless* has a slim bar in the colour of Marks. Drag it to move the window, double-click it to maximize.
+- **Window** (in Settings): *Borderless* (the default) has a slim bar in the colour of Marks. Drag it to move the window, double-click it to maximize. *Windowed* has the title bar of Windows.
 
 ## Where documents are
 
@@ -45,7 +45,7 @@ Uninstalling Marks leaves this folder alone. Settings are in `%APPDATA%\Marks`.
     .venv\Scripts\python -m marks                 # the app
     .venv\Scripts\python -m marks --serve 8765    # without a window, prints an address
     .venv\Scripts\python -m pytest
-    .\build.ps1                                   # dist\Marks-Setup-1.6.1.exe (needs Inno Setup 6)
+    .\build.ps1                                   # dist\Marks-Setup-1.6.2.exe (needs Inno Setup 6)
 
 The Satoshi font files are not in git, because their license does not allow passing them on. Download them from fontshare.com and put `Satoshi-Variable.woff2` and `Satoshi-VariableItalic.woff2` in `ui/src/fonts`.
 
