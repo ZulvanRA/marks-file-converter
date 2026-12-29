@@ -9,6 +9,7 @@ import { errorText, fileSize, get, plural, post, when, type Listing } from './ap
 import { Mascot, TypeIcon } from './Mascot'
 import { useToast } from './Toasts'
 import { useTargets } from './Viewer'
+import { SlideText } from './SlideText'
 
 /** The documents in a folder of the computer. Marks only looks; nothing is copied or changed. */
 export function OutsidePage({ root, path }: { root: string; path: string }) {
@@ -48,7 +49,7 @@ export function OutsidePage({ root, path }: { root: string; path: string }) {
         <Button variant="secondary" icon={<X size={15} />} onClick={close}>Close folder</Button>
       </header>
       {data.folders.length > 0 && <ul className="folders">{data.folders.map((f) => (
-        <li key={f.path}><button type="button" onClick={() => go({ name: 'outside', root, path: f.path })}><span className="folder-shape" aria-hidden />{f.name}</button></li>))}</ul>}
+        <li key={f.path}><button type="button" onClick={() => go({ name: 'outside', root, path: f.path })}><span className="folder-shape" aria-hidden /><SlideText text={f.name} /></button></li>))}</ul>}
       {data.files.length > 0 ? <ul className="rows">{data.files.map((f) => (
         <li className="row" key={f.path}>
           <button type="button" className="row-main" onClick={() => go({ name: 'file', root, path: f.path })}>

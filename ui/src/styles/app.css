@@ -90,8 +90,16 @@ main { min-width: 0; min-height: 0; margin: 6px 6px 6px 0; overflow: hidden; bor
 .row-type, .row-size { color: var(--aui-muted); white-space: nowrap; font-variant-numeric: tabular-nums; } .row-type { min-width: 72px; text-transform: uppercase; font-size: 12px; } .row-type { text-align: right; } .row-size { min-width: 64px; text-align: right; }
 .crumbs { display: flex; flex-wrap: wrap; } .crumbs button { padding: 0; border: 0; background: none; color: var(--aui-muted); cursor: pointer; } .crumbs button:hover { color: var(--aui-ink); text-decoration: underline; } .crumbs button::after { content: '/'; display: inline-block; margin: 0 6px; }
 .folders { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; margin-bottom: 20px; }
-.folders button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 12px 14px; border: 1px solid var(--aui-border); border-radius: var(--aui-radius-lg); background: var(--aui-surface); text-align: left; font-weight: 600; cursor: pointer; overflow-wrap: anywhere; transition: var(--press); }
-.folders button:hover { border-color: var(--aui-border-strong); background: var(--aui-subtle); }
+.folders button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 12px 14px; border: 1px solid var(--aui-border); border-radius: var(--aui-radius-lg); background: var(--aui-surface); text-align: left; font-weight: 600; cursor: pointer; transition: var(--press), border-color 90ms ease; }
+.folders button:hover { border-color: var(--aui-border-strong); background: color-mix(in srgb, var(--aui-ink) 7%, var(--aui-surface)); }
+.folders li { min-width: 0; }
+/* A long name fades at the edge. It waits a moment, slides slowly to its end, and comes back quickly. */
+@property --fade-left { syntax: '<length>'; inherits: false; initial-value: 0px; }
+.slide { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; }
+.slide > span { display: inline-block; vertical-align: top; transition: translate 250ms var(--ease-out); }
+.slide[data-long] { mask-image: linear-gradient(to right, transparent, #000 var(--fade-left), #000 calc(100% - var(--fade)), transparent); transition: --fade-left 250ms ease; }
+:is(button:hover, button:focus-visible) > .slide[data-long] { --fade-left: var(--fade); transition: --fade-left 300ms ease 300ms; }
+:is(button:hover, button:focus-visible) > .slide[data-long] > span { translate: var(--far) 0; transition: translate var(--time) linear 300ms; }
 .folders small { margin-left: auto; color: var(--aui-muted); }
 .folder-shape { flex: none; width: 24px; height: 18px; border-radius: 3px 5px 5px 5px; background: var(--aui-border-strong); box-shadow: 0 -3px 0 var(--aui-border-strong); clip-path: polygon(0 -4px, 45% -4px, 55% 0, 100% 0, 100% 100%, 0 100%); }
 .nothing { display: grid; justify-items: center; align-content: center; gap: 8px; min-height: 60vh; padding: 24px; text-align: center; }
@@ -262,6 +270,7 @@ body .ui-tfc[data-invalid] .ui-tfc__box:focus-within { outline-color: var(--ui-t
 @media (prefers-reduced-motion: reduce) {
   .mascot * { animation: none !important; } .mascot-pupil { transition: none; }
   .nav-link:active, .row-main:active, .folders button:active, .stage-more:active { scale: none; }
+  .slide > span { translate: none !important; } .slide[data-long] { --fade-left: 0px !important; }
   .toast[data-leaving], .tray[data-leaving] { translate: none; }
   @starting-style { .toast, .tray { translate: none; } }
   body .ui-dlgc:not([data-leaving]) .ui-dlgc__panel { animation: appear 180ms ease both; }

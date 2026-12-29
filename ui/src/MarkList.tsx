@@ -7,6 +7,7 @@ import { errorText, plural, post, when, type MarkSummary } from './api'
 import { Mascot, TypeIcon, type Mood } from './Mascot'
 import { useToast } from './Toasts'
 import { useTargets } from './Viewer'
+import { SlideText } from './SlideText'
 
 export function MarkRow({ mark, place }: { mark: MarkSummary; place?: boolean }) {
   const { go, ask, favorite } = useActions()
@@ -71,7 +72,7 @@ export function ListPage() {
       </header>
       {inside.length > 0 && <ul className="folders">{inside.map((f) => (
         <li key={f}><button type="button" onClick={() => go({ name: 'folder', folder: f })}>
-          <span className="folder-shape" aria-hidden />{folderName(f)}
+          <span className="folder-shape" aria-hidden /><SlideText text={folderName(f)} />
           <small>{state.marks.filter((m) => m.folder === f || m.folder.startsWith(`${f}/`)).length}</small>
         </button></li>))}</ul>}
       {marks.length ? <ul className="rows">{marks.map((m) => <MarkRow key={m.id} mark={m} />)}</ul>

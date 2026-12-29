@@ -41,7 +41,7 @@ Uninstalling Marks leaves this folder alone. Settings are in `%APPDATA%\Marks`.
     .venv\Scripts\python -m marks                 # the app
     .venv\Scripts\python -m marks --serve 8765    # without a window, prints an address
     .venv\Scripts\python -m pytest
-    .\build.ps1                                   # dist\Marks-Setup-1.4.0.exe (needs Inno Setup 6)
+    .\build.ps1                                   # dist\Marks-Setup-1.4.1.exe (needs Inno Setup 6)
 
 The Satoshi font files are not in git, because their license does not allow passing them on. Download them from fontshare.com and put `Satoshi-Variable.woff2` and `Satoshi-VariableItalic.woff2` in `ui/src/fonts`.
 
