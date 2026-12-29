@@ -11,6 +11,7 @@ OPEN_XML = (".docx", ".docm", ".pptx", ".xlsx", ".xlsm", ".xlsb")
 OPEN_DOCUMENT = (".odt", ".ods", ".odp")
 # Links that Office does not follow by itself: the user clicks them, or updating is switched off (Excel).
 HARMLESS = re.compile(r"/(hyperlink|externalLink(Path)?|xlPathMissing|xlExternalLinkPath/\w+)$")
+LOADS = re.compile(rb"(?:INCLUDEPICTURE|INCLUDETEXT|INCLUDE|IMPORT|LINK|DDE|DDEAUTO|DATABASE)\b", re.I)
 # In .doc: a field that loads something, and the start of its address.
 FIELD = re.compile(r"((?:INCLUDEPICTURE|INCLUDETEXT|(?<!HYPER)LINK\s+\S+)\s+\"?)((?:https?|ftp|file)(?=:)|\\{2,})", re.I)
 # In .rtf: the group with such a field, whose last result stays, or with a template.
@@ -27,11 +28,13 @@ def without_links(path, folder):
         changed = {}
         with zipfile.ZipFile(path) as file:
             for name in file.namelist():
-                if name.endswith(".rels") if suffix in OPEN_XML else name.endswith(("content.xml", "styles.xml")):
-                    data = file.read(name)
-                    new = (relationships if suffix in OPEN_XML else open_document)(data)
-                    if new:
-                        changed[name] = new
+                if suffix in OPEN_DOCUMENT:
+                    clean = open_document if name.endswith(("content.xml", "styles.xml")) else None
+                else:
+                    clean = relationships if name.endswith(".rels") else fields if re.fullmatch(r"word/[^/]+\.xml", name) else None
+                new = clean and clean(file.read(name))
+                if new:
+                    changed[name] = new
             if changed:
                 with zipfile.ZipFile(copy, "w", zipfile.ZIP_DEFLATED) as out:
                     for item in file.infolist():
@@ -65,6 +68,38 @@ def relationships(data):
             link.set("Target", NOWHERE)
             changed = True
     return written(root) if changed else None
+
+
+def fields(data):
+    """Word asks whether it may update such a field, and waits. Its last result stays as plain content."""
+    if b"instr" not in data:
+        return None
+    root, space = parse(data), "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+    open_, gone = [], []                          # fields may stand inside each other
+    for tag in list(root.iter(space + "fldChar", space + "instrText", space + "t", space + "fldSimple")):
+        kind = tag.get(space + "fldCharType")
+        if tag.tag == space + "fldSimple":
+            if LOADS.match(tag.get(space + "instr", "").strip().encode()):
+                gone.append(tag)
+        elif kind == "begin":
+            open_.append({"code": "", "tags": [tag], "coding": True})
+        elif open_ and kind == "separate":
+            open_[-1]["coding"] = False
+            open_[-1]["tags"].append(tag)
+        elif open_ and kind == "end":
+            field = open_.pop()
+            if LOADS.match(field["code"].strip().encode()):
+                gone += [*field["tags"], tag]
+        elif open_ and open_[-1]["coding"]:
+            open_[-1]["code"] += tag.text or ""
+            open_[-1]["tags"].append(tag)
+    for tag in gone:
+        parent, at = tag.getparent(), tag.getparent().index(tag)
+        if tag.tag == space + "fldSimple":
+            parent[at:at + 1] = list(tag)
+        else:
+            parent.remove(tag)
+    return written(root) if gone else None
 
 
 def open_document(data):

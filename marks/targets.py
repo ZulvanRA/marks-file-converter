@@ -9,6 +9,7 @@ import io
 import re
 import shutil
 import tempfile
+import threading
 import uuid
 from pathlib import Path
 
@@ -236,6 +237,7 @@ def process_of(window):
 
 def word(path, target, helper, save=lambda doc, target: doc.ExportAsFixedFormat(target, 17)):
     import win32gui
+    done = threading.Event()
     app = start("Word")
     try:
         app.DisplayAlerts = 0
@@ -246,13 +248,31 @@ def word(path, target, helper, save=lambda doc, target: doc.ExportAsFixedFormat(
         win32gui.EnumWindows(lambda h, _: found.append(h) if title in win32gui.GetWindowText(h) else None, None)
         if found:
             helper(process_of(found[0]))
+            threading.Thread(target=answer_no, args=(process_of(found[0]), done), daemon=True).start()
         # A wrong password makes a locked file fail instead of asking for one.
         doc = app.Documents.Open(path, False, True, False, "-", "-", False, "-", "-", 0, 0, False)
         save(doc, target)
         doc.Close(0)
     finally:
+        done.set()
         app.Quit(0)
         helper(None)
+
+
+def answer_no(process, done):
+    """Word may ask whether to load what a file links to, although it was told not to
+    ask anything, and it waits for that. Closing the question means no."""
+    import win32con
+    import win32gui
+
+    def close(window, _):
+        if win32gui.IsWindowVisible(window) and win32gui.GetClassName(window) in ("NUIDialog", "#32770") and process_of(window) == process:
+            win32gui.PostMessage(window, win32con.WM_CLOSE, 0, 0)
+    while not done.wait(0.3):
+        try:
+            win32gui.EnumWindows(close, None)
+        except Exception:                        # a window that went away meanwhile
+            continue
 
 
 def word_resave(path, target, helper):

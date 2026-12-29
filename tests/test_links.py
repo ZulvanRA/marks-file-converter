@@ -100,3 +100,40 @@ def test_word_asks_no_website(site, tmp_path):
     if any("without Microsoft" in note for note in notes):
         pytest.skip("Microsoft Word is not installed")
     assert notes == [links.NOTE] and asked == [] and [p.name for p in (tmp_path / "out").iterdir()] == ["result.pdf"]
+
+
+W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+
+
+def with_fields(path, *codes):
+    """A Word file with fields that want to be updated as soon as it opens."""
+    from docx.oxml import parse_xml
+    document = docx.Document()
+    for code in codes:
+        for part in ('<w:fldChar w:fldCharType="begin" w:dirty="true"/>', f'<w:instrText xml:space="preserve"> {code} </w:instrText>',
+                     '<w:fldChar w:fldCharType="separate"/>', "<w:t>kept</w:t>", '<w:fldChar w:fldCharType="end"/>'):
+            document.add_paragraph()._p.append(parse_xml(f"<w:r {W}>{part}</w:r>"))
+    document.save(path)
+    return path
+
+
+def test_loading_fields_become_their_result(tmp_path):
+    path = with_fields(tmp_path / "a.docx", r'INCLUDETEXT "http://e.com/{x}"', "PAGE", 'DDEAUTO c "x"')
+    file, cut = links.without_links(path, tmp_path)
+    xml = zipfile.ZipFile(file).read("word/document.xml")
+    assert cut and xml.count(b"<w:t>kept</w:t>") == 3 and xml.count(b"fldChar ") == 3 and b"PAGE" in xml and b"e.com" not in xml and b"DDE" not in xml
+    simple = f'<w:p {W}><w:fldSimple w:instr=" LINK x "><w:r><w:t>a</w:t></w:r></w:fldSimple><w:fldSimple w:instr="PAGE"/></w:p>'.encode()
+    assert links.fields(simple).count(b"fldSimple") == 1 and b"<w:t>a</w:t>" in links.fields(simple)
+    assert links.fields(f'<w:p {W}><w:instrText>PAGE</w:instrText>{" " * 300_000}</w:p>'.encode()) is None
+
+
+def test_word_never_waits_for_an_answer(site, tmp_path, monkeypatch):
+    address, asked = site
+    path = with_fields(tmp_path / "a.docx", f'INCLUDEPICTURE "{address}/p.png" \\d')
+    notes = targets.make(path, "pdf", tmp_path / "out")
+    if any("without Microsoft" in note for note in notes):
+        pytest.skip("Microsoft Word is not installed")
+    assert notes == [links.NOTE] and asked == []
+    monkeypatch.setattr(links, "without_links", lambda path, folder: (path, False))      # Word asks now; Marks says no
+    targets.make(path, "pdf", tmp_path / "out")
+    assert asked == []
