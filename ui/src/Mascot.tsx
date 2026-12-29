@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef } from 'react'
 
-export type Tone = 'blue' | 'red' | 'green' | 'purple' | 'orange' | 'navy' | 'gray'
+export type Tone = 'blue' | 'red' | 'green' | 'purple' | 'orange' | 'navy' | 'yellow' | 'gray'
 /** Body from top to bottom, then the folded corner. */
 const TONES: Record<Tone, [string, string, string, string, string]> = {
   blue: ['#0c9bf8', '#4fb6fc', '#b9e2ff', '#f2faff', '#a8dbff'],
@@ -9,6 +9,7 @@ const TONES: Record<Tone, [string, string, string, string, string]> = {
   purple: ['#7736ee', '#a072fb', '#ddcaff', '#f8f3ff', '#c7abff'],
   orange: ['#ec5c12', '#fa8a46', '#ffd7ba', '#fff6ef', '#ffbd90'],
   navy: ['#1c4fcb', '#4c7eef', '#bed1ff', '#f0f5ff', '#a1bcff'],
+  yellow: ['#f2a100', '#ffc02e', '#ffe9a6', '#fffbea', '#ffd976'],
   gray: ['#6a717d', '#99a0aa', '#dee1e5', '#f7f8f9', '#c2c7cd'],
 }
 export type Mood = 'idle' | 'wide' | 'working' | 'happy' | 'sad'
@@ -90,6 +91,7 @@ export function Mascot({ mood = 'idle', size = 96, follow = false, tone = 'blue'
 
 export function toneOf(type: string): Tone {
   if (type === 'pdf') return 'red'
+  if (type === 'scan') return 'yellow'      // Image to text, like a highlighter
   if (/^(xls|csv|tsv|ods|excel)/.test(type)) return 'green'
   if (/^(png|jpe?g|webp|bmp|tiff?|images)$/.test(type)) return 'purple'
   if (/^(ppt|odp)/.test(type)) return 'orange'

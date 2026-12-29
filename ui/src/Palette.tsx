@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Folder, FolderSearch, Plus, ScanText, Search, Settings } from 'lucide-react'
+import { Folder, FolderOpen, Plus, ScanText, Search, Settings } from 'lucide-react'
 import { useActions, folderName, viewOf, type View } from './actions'
 import { get, plural, type MarkSummary } from './api'
 import { Mascot, TypeIcon } from './Mascot'
@@ -37,7 +37,7 @@ export function Palette({ close }: { close: () => void }) {
       ...state.recent.slice(0, 6).flatMap((id) => state.marks.filter((m) => m.id === id)).map(mark),
       { key: '+add', icon: <Plus size={16} />, label: 'Add files', run: () => { close(); pick() } },
       { key: '+scan', icon: <ScanText size={16} />, label: 'Image to text', run: open({ name: 'scan' }) },
-      { key: '+view', icon: <FolderSearch size={16} />, label: 'View a folder', run: () => { close(); viewFolder() } },
+      { key: '+view', icon: <FolderOpen size={16} />, label: 'Open a folder', run: () => { close(); viewFolder() } },
       { key: '+set', icon: <Settings size={16} />, label: 'Open settings', run: () => { close(); ask({ kind: 'settings' }) } },
     ]
     return [

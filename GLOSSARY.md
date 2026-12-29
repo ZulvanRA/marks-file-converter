@@ -21,7 +21,7 @@ One attempt to turn an **Original** into its **Target**. It ends as done, failed
 _Avoid_: Import, job, task
 
 **Target**:
-The type a **Conversion** makes: Markdown, PDF, Excel or Images. Only Markdown makes a **Mark**.
+The type a **Conversion** makes: Markdown, PDF, Excel or Page Images. Only Markdown makes a **Mark**.
 _Avoid_: Output format, export type
 
 **Highlight**:

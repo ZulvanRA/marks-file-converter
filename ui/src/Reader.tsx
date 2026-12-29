@@ -231,8 +231,8 @@ export function Reader({ id, find }: { id: string; find?: string }) {
             <Tooltip content="Find in document" shortcut="Ctrl F"><IconButton label="Find in document" icon={<Search size={16} />} onClick={openFind} /></Tooltip>
             <IconButton label={summary?.favorite ? 'Remove from favorites' : 'Add to favorites'} pressed={!!summary?.favorite} className={summary?.favorite ? 'is-favorite' : ''}
               icon={<Star size={16} fill={summary?.favorite ? 'currentColor' : 'none'} />} onClick={() => summary && favorite(summary)} />
-            <DropdownMenu align="end" aria-label="Save as" trigger={({ triggerProps }) => <IconButton label="Save as" icon={<Share size={16} />} {...triggerProps} />}
-              items={[{ label: 'Save as web page', onSelect: () => void save_as('html') }, { label: 'Save as PDF', onSelect: () => void save_as('pdf') }]} />
+            <DropdownMenu align="end" aria-label="Export" trigger={({ triggerProps }) => <IconButton label="Export" icon={<Share size={16} />} {...triggerProps} />}
+              items={[{ label: 'Export as web page', onSelect: () => void save_as('html') }, { label: 'Export as PDF', onSelect: () => void save_as('pdf') }]} />
             <DropdownMenu align="end" aria-label="More actions" trigger={({ triggerProps }) => <IconButton label="More actions" icon={<Ellipsis size={16} />} {...triggerProps} />}
               items={[
                 { label: 'Rename', onSelect: () => ask({ kind: 'rename', mark }) },

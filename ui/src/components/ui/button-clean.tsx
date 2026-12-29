@@ -78,7 +78,7 @@ export function Button({
     if (!changed || !from || Math.abs(from - width) < 0.5) return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     el.animate([{ width: `${from}px` }, { width: `${width}px` }], {
-      duration: 480,
+      duration: 200,
       easing: "cubic-bezier(0.25, 1, 0.5, 1)",
     });
   });
@@ -367,10 +367,10 @@ const css = /* css */ `
   overflow: clip;
 }
 .ui-buttonc[data-ready] .ui-buttonc__label {
-  animation: ui-buttonc-label-in 480ms cubic-bezier(0.25, 1, 0.5, 1) both;
+  animation: ui-buttonc-label-in 200ms cubic-bezier(0.25, 1, 0.5, 1) both;
 }
 .ui-buttonc[data-ready] .ui-buttonc__icon {
-  animation: ui-buttonc-icon-in 520ms cubic-bezier(0.25, 1, 0.5, 1) both;
+  animation: ui-buttonc-icon-in 200ms cubic-bezier(0.25, 1, 0.5, 1) both;
 }
 
 /* Loading: a light band sweeps across a copy of the dimmed label */

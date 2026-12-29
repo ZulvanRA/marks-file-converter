@@ -129,7 +129,7 @@ export async function droppedFiles(data: DataTransfer): Promise<File[]> {
   return out
 }
 
-export const TARGET_NAMES: Record<Target, string> = { markdown: 'Markdown', pdf: 'PDF', excel: 'Excel', images: 'images' }
+export const TARGET_NAMES: Record<Target, string> = { markdown: 'Markdown', pdf: 'PDF', excel: 'Excel', images: 'page images' }
 
 export function fileSize(bytes: number) {
   if (bytes < 1000) return `${bytes} B`

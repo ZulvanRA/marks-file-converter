@@ -1,4 +1,4 @@
-import { Ellipsis, FolderSearch, Star } from 'lucide-react'
+import { Ellipsis, FolderOpen, Star } from 'lucide-react'
 import { Button } from '@/components/ui/button-clean'
 import { DropdownMenu } from '@/components/ui/dropdown-menu-clean'
 import { IconButton } from '@/components/ui/icon-button-clean'
@@ -61,7 +61,7 @@ export function ListPage() {
     <div className="page">
       <header className="page-head">
         <div><h1>{folderName(folder)}</h1><p>{plural(marks.length, 'document')}</p></div>
-        <Button variant="secondary" icon={<FolderSearch size={16} />} onClick={viewFolder}>View folder</Button>
+        <Button variant="secondary" icon={<FolderOpen size={16} />} onClick={viewFolder}>Open a folder</Button>
         {folder && <DropdownMenu align="end" aria-label="Folder actions"
           trigger={({ triggerProps }) => <IconButton variant="secondary" label="Folder actions" icon={<Ellipsis size={16} />} {...triggerProps} />}
           items={[

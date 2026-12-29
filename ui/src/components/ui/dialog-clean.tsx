@@ -709,7 +709,7 @@ const css = /* css */ `
 
 /* The way out: the backdrop fades, the card shrinks a little as it goes */
 .ui-dlgc[data-leaving] { pointer-events: none; animation: ui-dlgc-scrim-out ${EXIT_MS}ms ease both; }
-.ui-dlgc[data-leaving] .ui-dlgc__panel { animation: ui-dlgc-out 150ms ease-in both; }
+.ui-dlgc[data-leaving] .ui-dlgc__panel { animation: ui-dlgc-out 150ms var(--ui-dlgc-ease) both; }
 
 @keyframes ui-dlgc-scrim { from { background-color: transparent; } }
 @keyframes ui-dlgc-scrim-out { to { background-color: transparent; } }
@@ -736,7 +736,7 @@ const css = /* css */ `
   }
   .ui-dlgc__foot, .ui-dlgc__head:last-child { padding-bottom: max(16px, env(safe-area-inset-bottom)); }
   .ui-dlgc__panel[data-alert] .ui-dlgc__btn { flex: 1 1 0; }
-  .ui-dlgc[data-leaving] .ui-dlgc__panel { animation: ui-dlgc-sheet-out ${EXIT_MS}ms cubic-bezier(0.4, 0, 1, 1) both; }
+  .ui-dlgc[data-leaving] .ui-dlgc__panel { animation: ui-dlgc-sheet-out ${EXIT_MS}ms var(--ui-dlgc-ease) both; }
 }
 
 /* Touch screens: bigger targets – the look stays */

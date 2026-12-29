@@ -8,7 +8,7 @@ import { Mascot, toneOf } from './Mascot'
 import { OutsidePage } from './Outside'
 import { Palette } from './Palette'
 import { Reader } from './Reader'
-import { isPicture, PICTURES, ScanPage, type Picture } from './Scan'
+import { isPicture, PICTURES, type Picture } from './Scan'
 import { Sidebar } from './Sidebar'
 import { Stage, type Draft, type Staged } from './Stage'
 import { Toasts, useToast } from './Toasts'
@@ -199,14 +199,14 @@ function Marks() {
       <div className="app" data-wide={state.settings.sidebar || undefined}>
         <Sidebar />
         <main>
-          {view.name === 'home' ? <Home dragging={dragging} pickFolder={() => folder.current?.click()} />
+          {view.name === 'home' || view.name === 'scan' ? <Home dragging={dragging} pickFolder={() => folder.current?.click()}
+              picture={picture} setPicture={setPicture} choosePicture={() => pictures.current?.click()} />
             : view.name === 'mark' ? <Reader key={view.id} id={view.id} find={view.find} />
             : view.name === 'file' ? <FileView key={view.root + view.path} root={view.root} path={view.path} />
-            : view.name === 'scan' ? <ScanPage picture={picture} open={setPicture} choose={() => pictures.current?.click()} dragging={dragging} />
             : view.name === 'outside' ? <OutsidePage root={view.root} path={view.path} /> : <ListPage />}
         </main>
       </div>
-      {dragging && !draft && view.name !== 'home' && !(view.name === 'scan' && !picture) && <div className="drop"><Mascot size={140} mood="wide" tone={view.name === 'scan' ? 'purple' : toneOf(iconType(target))} /><strong>{view.name === 'scan' ? 'Drop to read the text' : `Drop to turn into ${TARGET_NAMES[target]}${place}`}</strong></div>}
+      {dragging && !draft && view.name !== 'home' && !(view.name === 'scan' && !picture) && <div className="drop"><Mascot size={140} mood="wide" tone={view.name === 'scan' ? 'yellow' : toneOf(iconType(target))} /><strong>{view.name === 'scan' ? 'Drop to read the text' : `Drop to turn into ${TARGET_NAMES[target]}${place}`}</strong></div>}
       {draft && <Stage draft={draft} change={setDraft} close={() => setDraft(null)} dragging={dragging}
         started={(ids, made) => { ids.forEach((id) => drafts.current.set(id, made)); alone.current = ids[0] ?? null; setDraft(null); void poll() }} />}
       <Tray poll={() => void poll()} edit={(id) => (drafts.current.has(id) ? () => setDraft(drafts.current.get(id)!) : undefined)} />

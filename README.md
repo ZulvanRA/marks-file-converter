@@ -5,11 +5,11 @@ A Windows app that turns PDF, Word, Excel, PowerPoint, web pages, e-books, noteb
 ## Use
 
 - **Add**: drop files or folders on the window, use *Add files*, or paste a screenshot with `Ctrl+V`.
-- **Turn into**: choose Markdown, PDF, Excel or Images on Home before adding files, or use *Turn into* on a document.
+- **Turn into**: choose Markdown, PDF, Excel or Page images on Home before adding files, or use *Turn into* on a document.
 - **Make a PDF**: Marks first shows the files you added. Add more files or photos, change the order, and make one PDF or separate ones. Existing PDFs can go in too.
-- **Image to text**: open, drop or paste a picture, highlight the words you need, and copy them. Each highlight gets its own field, or all share one. QR codes and barcodes are read too. Nothing is saved.
-- **View folder**: look at the documents in any folder of the computer. Marks copies and changes nothing there.
-- **Read**: contents, `Ctrl+F` to find, *Copy Markdown*, *Save as* web page or PDF.
+- **Image to text** (on Home, next to the others): open, drop or paste a picture, highlight the words you need, and copy them. Each highlight gets its own field, or all share one. QR codes and barcodes are read too. Nothing is saved.
+- **Open a folder**: look at the documents in any folder of the computer. Marks copies and changes nothing there.
+- **Read**: contents, `Ctrl+F` to find, *Copy Markdown*, *Export* as web page or PDF.
 - **Compare**: the original PDF or picture next to its Markdown. Word and PowerPoint originals show here when Microsoft Office is installed. Excel originals open in their own app.
 - **Edit**: `Ctrl+E`, save with `Ctrl+S`.
 - **Search** all documents with `Ctrl+K`. Close or open the sidebar with `Ctrl+B`.
@@ -41,7 +41,7 @@ Uninstalling Marks leaves this folder alone. Settings are in `%APPDATA%\Marks`.
     .venv\Scripts\python -m marks                 # the app
     .venv\Scripts\python -m marks --serve 8765    # without a window, prints an address
     .venv\Scripts\python -m pytest
-    .\build.ps1                                   # dist\Marks-Setup-1.3.0.exe (needs Inno Setup 6)
+    .\build.ps1                                   # dist\Marks-Setup-1.4.0.exe (needs Inno Setup 6)
 
 The Satoshi font files are not in git, because their license does not allow passing them on. Download them from fontshare.com and put `Satoshi-Variable.woff2` and `Satoshi-VariableItalic.woff2` in `ui/src/fonts`.
 

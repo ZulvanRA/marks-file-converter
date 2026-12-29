@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
-import { Copy, ExternalLink, ImagePlus, QrCode, X, ZoomIn, ZoomOut } from 'lucide-react'
+import { ClipboardPaste, Copy, ExternalLink, ImagePlus, QrCode, X, ZoomIn, ZoomOut } from 'lucide-react'
 import { Button } from '@/components/ui/button-clean'
 import { IconButton } from '@/components/ui/icon-button-clean'
 import { Kbd } from '@/components/ui/kbd-clean'
@@ -28,44 +28,41 @@ const points = (shape: Point[]) => shape.map((p) => p.join(',')).join(' ')
 const isLink = (text: string) => /^(https?:\/\/|mailto:)\S+$/i.test(text.trim())
 const fresh = () => crypto.randomUUID()
 
-export function ScanPage({ picture, open, choose, dragging }: {
-  picture: Picture | null; open: (picture: Picture | null) => void; choose: () => void; dragging: boolean
-}) {
-  const [found, setFound] = useState<Scanned | null>(memory.id === picture?.id ? memory.found ?? null : null)
-  const [problem, setProblem] = useState('')
+/** What is in the picture, once it has been read. */
+export function useScanned(picture: Picture | null) {
+  const [result, setResult] = useState<{ id?: string; found?: Scanned; problem?: string }>({ id: memory.id, found: memory.found })
   useEffect(() => {
     if (!picture || (memory.id === picture.id && memory.found)) return
     let live = true
-    setFound(null)
-    setProblem('')
-    scan(picture).then((f) => {
+    scan(picture).then((found) => {
       if (!live) return
       // Whoever opens a picture of a code wants what is in it.
-      Object.assign(memory, { id: picture.id, found: f, picks: f.codes.map((_, code) => ({ id: fresh(), from: -1, to: -1, code })) })
-      setFound(f)
-    }).catch((e) => live && setProblem(errorText(e)))
+      Object.assign(memory, { id: picture.id, found, picks: found.codes.map((_, code) => ({ id: fresh(), from: -1, to: -1, code })) })
+      setResult({ id: picture.id, found })
+    }).catch((e) => live && setResult({ id: picture.id, problem: errorText(e) }))
     return () => { live = false }
   }, [picture])
+  return picture && result.id === picture.id ? result : {}
+}
 
-  if (found && picture) return <Reading key={picture.id} found={found} choose={choose} close={() => open(null)} />
-  if (picture && !problem) return (
-    <div className="nothing" role="status"><Mascot size={112} mood="working" tone="purple" /><h2>Reading the picture</h2><p>Looking for text and QR codes. This takes a few seconds.</p></div>)
+export const ReadingWait = () => (
+  <div className="nothing" role="status"><Mascot size={112} mood="working" tone="yellow" /><h2>Reading the picture</h2><p>Looking for text and QR codes. This takes a few seconds.</p></div>)
+
+export function ScanHero({ problem, choose, dragging }: { problem?: string; choose: () => void; dragging: boolean }) {
   return (
-    <div className="page">
-      <section className="hero scan-empty" data-dragging={dragging || undefined}>
-        <Mascot size={148} follow tone="purple" mood={problem ? 'sad' : dragging ? 'wide' : 'idle'} />
-        <div className="hero-text">
-          <h1>{dragging ? 'Drop it here' : problem ? 'That picture did not work' : 'Copy text out of a picture'}</h1>
-          <p>{problem || 'Highlight the words you need and copy them. QR codes and barcodes are read too. Nothing is saved.'}</p>
-          <div className="hero-actions"><Button size="lg" onClick={choose}>Choose a picture</Button></div>
-          <p className="hero-hint">Or paste a screenshot with <Kbd keys={['Ctrl', 'V']} platform="other" /></p>
-        </div>
-      </section>
-    </div>
+    <section className="hero" data-dragging={dragging || undefined}>
+      <Mascot size={148} follow tone="yellow" mood={problem ? 'sad' : dragging ? 'wide' : 'idle'} />
+      <div className="hero-text">
+        <h1>{dragging ? 'Drop it here' : problem ? 'That picture did not work' : 'Copy text out of a picture'}</h1>
+        <p>{problem || 'Highlight the words you need and copy them. QR codes and barcodes are read too. Nothing is saved.'}</p>
+        <div className="hero-actions"><Button size="lg" onClick={choose}>Choose a picture</Button></div>
+        <p className="hero-hint"><ClipboardPaste size={14} aria-hidden /> Or paste a screenshot with <Kbd keys={['Ctrl', 'V']} platform="other" /></p>
+      </div>
+    </section>
   )
 }
 
-function Reading({ found, choose, close }: { found: Scanned; choose: () => void; close: () => void }) {
+export function Reading({ found, choose, close }: { found: Scanned; choose: () => void; close: () => void }) {
   const { state, set } = useActions()
   const toast = useToast()
   const [picks, setPicks] = useState<Pick[]>(memory.picks ?? [])
@@ -167,7 +164,7 @@ function Reading({ found, choose, close }: { found: Scanned; choose: () => void;
     else toggleWordAt(drag.start)
     setDrag(null)
   }
-  const keys = (e: KeyboardEvent) => {
+  const keys = (e: KeyboardEvent, active: number) => {
     const to = e.key === 'ArrowDown' ? active + 1 : e.key === 'ArrowUp' ? active - 1 : -1
     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleLine(active) }
     else if (to >= 0 && to < spans.length) {
@@ -190,7 +187,7 @@ function Reading({ found, choose, close }: { found: Scanned; choose: () => void;
   return (
     <div className="reader scan">
       <header className="reader-head file-head">
-        <TypeIcon type="png" size={32} />
+        <TypeIcon type="scan" size={32} />
         <div className="reader-title"><h1 title={found.name}>{found.name}</h1>
           <p>{nothing ? 'No text found' : [found.lines.length && plural(found.lines.length, 'line'), found.codes.length && plural(found.codes.length, 'code')].filter(Boolean).join(' and ')}{found.more && '. Only the first page is shown'}</p></div>
         <div className="reader-tools">
@@ -215,7 +212,7 @@ function Reading({ found, choose, close }: { found: Scanned; choose: () => void;
             {found.lines.map((l, i) => (
               <polygon key={i} className="scan-line" data-line={i} points={points(l.shape)} strokeWidth={2 * px} role="button" aria-label={l.text}
                 aria-pressed={picks.some((p) => p.code === undefined && p.from <= spans[i][1] && p.to >= spans[i][0])}
-                tabIndex={i === active ? 0 : -1} onFocus={() => setActive(i)} onKeyDown={keys} />))}
+                tabIndex={i === active ? 0 : -1} onFocus={() => setActive(i)} onKeyDown={(e) => keys(e, i)} />))}
             {found.codes.map((c, i) => (
               <polygon key={i} className="scan-code" points={points(c.shape)} strokeWidth={3 * px} role="button" aria-label={`${c.kind}: ${c.text}`} tabIndex={0}
                 aria-pressed={picks.some((p) => p.code === i)} onClick={() => toggleCode(i)}

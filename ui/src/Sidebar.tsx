@@ -1,16 +1,18 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { Folder, FolderOpen, FolderSearch, House, LibraryBig, PanelLeft, Plus, ScanText, Search, Settings, Star } from 'lucide-react'
+import { Folder, FolderOpen, House, LibraryBig, PanelLeft, Plus, Search, Settings, Star } from 'lucide-react'
 import { Button } from '@/components/ui/button-clean'
 import { IconButton } from '@/components/ui/icon-button-clean'
 import { Kbd } from '@/components/ui/kbd-clean'
 import { Tooltip } from '@/components/ui/tooltip-clean'
 import { TreeView, type TreeNode } from '@/components/ui/tree-view-clean'
 import { useActions, viewOf } from './actions'
+import { TARGET_NAMES } from './api'
 import { Mascot, TypeIcon } from './Mascot'
 
 export function Sidebar() {
   const { state, view, go, ask, pick, search, viewFolder, set } = useActions()
   const wide = state.settings.sidebar
+  const adding = `Add files as ${TARGET_NAMES[state.settings.target]}`       // the type is chosen on Home
 
   const items = useMemo(() => {
     const folders = new Map<string, TreeNode>()
@@ -58,19 +60,18 @@ export function Sidebar() {
     <aside className="sidebar" data-wide={wide || undefined} aria-label="Sidebar">
       <div className="brand">{wide && <><Mascot size={28} /><span>Marks</span></>}{toggle}</div>
       {!wide && <button type="button" className="brand-small" aria-label="Marks, go to Home" onClick={() => go({ name: 'home' })}><Mascot size={30} /></button>}
-      {wide ? <Button className="add" icon={<Plus size={16} />} onClick={pick}>Add files</Button>
-        : <Tooltip content="Add files" side="right"><IconButton variant="primary" className="add-small" label="Add files" icon={<Plus size={16} />} onClick={pick} /></Tooltip>}
+      {wide ? <Button className="add" icon={<Plus size={16} />} onClick={pick}>{adding}</Button>
+        : <Tooltip content={adding} side="right"><IconButton variant="primary" className="add-small" label={adding} icon={<Plus size={16} />} onClick={pick} /></Tooltip>}
       <nav aria-label="Main">
         {link('Search', <Search size={16} />, search, false, <Kbd keys={['Ctrl', 'K']} platform="other" />)}
-        {link('Home', <House size={16} />, () => go({ name: 'home' }), view.name === 'home')}
-        {link('Image to text', <ScanText size={16} />, () => go({ name: 'scan' }), view.name === 'scan')}
+        {link('Home', <House size={16} />, () => go({ name: 'home' }), view.name === 'home' || view.name === 'scan')}
         {link('Favorites', <Star size={16} />, () => go({ name: 'favorites' }), view.name === 'favorites')}
         {link('Library', <LibraryBig size={16} />, () => go({ name: 'folder', folder: '' }), view.name === 'folder' && !view.folder)}
-        {link('View folder', <FolderSearch size={16} />, viewFolder, !wide && !!outside)}
+        {link('Open a folder', <FolderOpen size={16} />, viewFolder, !wide && !!outside)}
       </nav>
       <div className="sidebar-lists">
         {wide && state.views.length > 0 && <section>
-          <h2>Folders</h2>
+          <h2>On this computer</h2>
           {state.views.map((v) => (
             <button type="button" key={v.root} className="nav-link" title={v.path} aria-current={outside === v.root ? 'page' : undefined}
               onClick={() => go({ name: 'outside', root: v.root, path: '' })}><Folder size={16} /><span>{v.name}</span></button>))}

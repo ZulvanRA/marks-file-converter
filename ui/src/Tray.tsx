@@ -18,11 +18,19 @@ export function Tray({ poll, edit }: { poll: () => void; edit: (id: string) => (
   const { state, go } = useActions()
   const toast = useToast()
   const [open, setOpen] = useState(true)
-  const items = state.conversions
+  // The last files stay for a moment, so that the tray can leave.
+  const [shown, setShown] = useState<Conversion[]>([])
+  const leaving = !state.conversions.length
+  const items = leaving ? shown : state.conversions
+  useEffect(() => {
+    if (state.conversions.length) return setShown(state.conversions)
+    const timer = setTimeout(() => setShown([]), 200)
+    return () => clearTimeout(timer)
+  }, [state.conversions])
   const active = items.filter(isActive)
   const failed = items.filter((i) => i.status === 'failed').length
   const act = (action: string, body = {}) => post(`/api/conversion/${action}`, body).catch((e) => toast(errorText(e), 'danger')).finally(poll)
-  const quiet = items.length > 0 && !active.length && items.every((i) => i.status === 'done')
+  const quiet = !leaving && items.length > 0 && !active.length && items.every((i) => i.status === 'done')
   useEffect(() => {
     if (!quiet) return
     const timer = setTimeout(() => void act('clear'), 8000)
@@ -31,11 +39,11 @@ export function Tray({ poll, edit }: { poll: () => void; edit: (id: string) => (
 
   if (!items.length) return null
   const title = active.length ? `Converting ${plural(active.length, 'file')}`
-    : failed ? `${plural(failed, 'file')} could not be converted` : `${plural(items.length, 'file')} finished`
+    : failed ? `${plural(failed, 'file')} could not be converted` : items.length === 1 && items[0].status === 'done' && items[0].parts > 1 ? `${items[0].parts} files combined into one PDF` : `${plural(items.length, 'file')} finished`
   const line = (i: Conversion) =>
-    i.status === 'queued' ? (i.parts > 1 ? `Waiting to combine ${i.parts} files` : `Waiting to become ${TARGET_NAMES[i.target]}`) : i.status === 'done' ? i.message || `${i.parts > 1 ? `${i.parts} files in one ` : ''}${i.target === 'images' ? 'Pictures' : TARGET_NAMES[i.target]} added to your Library` : i.message
+    i.status === 'queued' ? (i.parts > 1 ? `Waiting to combine ${i.parts} files` : `Waiting to become ${TARGET_NAMES[i.target]}`) : i.status === 'done' ? i.message || `${i.target === 'images' ? 'Page images' : TARGET_NAMES[i.target]} added to your Library` : i.message
   return (
-    <section className="tray" aria-label="Conversions">
+    <section className="tray" data-leaving={leaving || undefined} inert={leaving} aria-label="Conversions">
       <header>
         <Mascot size={34} mood={active.length ? 'working' : failed ? 'sad' : 'happy'} />
         <strong aria-live="polite">{title}</strong>
