@@ -39,3 +39,7 @@ _Avoid_: Import, watched folder, workspace
 **Correction**:
 A change the user makes to the text of a **Mark** after its **Conversion**.
 _Avoid_: Edit, revision
+
+**Earlier Version**:
+The text and pictures a **Mark** had before a new **Conversion** or a restored version replaced them.
+_Avoid_: Backup, history, snapshot

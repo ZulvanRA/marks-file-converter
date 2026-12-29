@@ -5,15 +5,18 @@ A Windows app that turns PDF, Word, Excel, PowerPoint, web pages, e-books, noteb
 ## Use
 
 - **Add**: drop files or folders on the window, use *Add files*, or paste a screenshot with `Ctrl+V`.
-- **Turn into**: choose Markdown, PDF, Word or Excel on Home, or Page images in the menu beside them, or with the arrow next to *Add files* on any page, before adding files, or use *Turn into* on a document.
+- **Folders**: *Convert a folder*, or a dropped folder, keeps its subfolders in the Library. Folders can be renamed and moved.
+- **Turn into**: choose Markdown, PDF, Word or Excel on Home, or Page images in the menu beside them, or with the arrow next to *Add files* on any page, before adding files, or use *Turn into* on a document. A Markdown document with your corrections can become PDF, Word, Excel or images too.
 - **Make a PDF**: Marks first shows the files you added. Add more files or photos, change the order, and make one PDF or separate ones. Existing PDFs can go in too.
 - **Image to text** (in the menu on Home): open, drop or paste a picture, highlight the words you need, and copy them. Each highlight gets its own field, or all share one. QR codes and barcodes are read too. Nothing is saved.
 - **Compress** (in the menu on Home): make a PDF, JPG, PNG, WebP or BMP smaller. Pick one of three levels, compare it with the original, and save it as a new file. Text and links in a PDF stay as they are.
 - **Open a folder**: look at the documents in any folder of the computer. Marks copies and changes nothing there.
 - **Read**: contents, `Ctrl+F` to find, text size (the same for all documents), *Copy Markdown*, *Export* as web page or PDF.
 - **Compare**: the original PDF or picture next to its Markdown. Word and PowerPoint originals show here when Microsoft Office is installed. Excel originals open in their own app.
-- **Edit**: `Ctrl+E`, save with `Ctrl+S`.
-- **Search** all documents with `Ctrl+K`. Close or open the sidebar with `Ctrl+B`.
+- **Edit**: `Ctrl+E`, save with `Ctrl+S`. Marks asks before it closes with unsaved text.
+- **Earlier versions** (in the menu of a document): bring back the text and pictures that *Convert again* replaced.
+- **PDF pages**: find words with `Ctrl+F`, and select and copy the text.
+- **Search** all documents with `Ctrl+K`, also inside PDF, Word, Excel and PowerPoint files. Close or open the sidebar with `Ctrl+B`.
 - **Window** (in Settings): *Borderless* (the default) has a slim bar in the colour of Marks. Drag it to move the window, double-click it to maximize. *Windowed* has the title bar of Windows.
 
 ## Where documents are
@@ -23,7 +26,7 @@ A Windows app that turns PDF, Word, Excel, PowerPoint, web pages, e-books, noteb
     Report.md            the Markdown
     Report_files\        pictures, a copy of the original, mark.json, backups
 
-Uninstalling Marks leaves this folder alone. Settings are in `%APPDATA%\Marks`.
+Uninstalling Marks leaves this folder alone. Settings are in `%APPDATA%\Marks`, with a copy of the text of other documents for the search (`search`). If the folder is on a drive that is not connected, Marks says so and waits.
 
 ## Limits
 
@@ -33,9 +36,13 @@ Uninstalling Marks leaves this folder alone. Settings are in `%APPDATA%\Marks`.
 - PDF from Word, Excel and PowerPoint files uses the installed Microsoft Office. Without Office the layout is simpler, and old types (`.doc`, `.ppt`, `.rtf`) cannot be converted.
 - Word files made from PDF, PowerPoint and other types can be edited, but their layout is simpler than the original.
 - Compress takes one file at a time. PDFs with a digital signature or a password are refused. PDFs with mostly text hardly get smaller.
-- Excel holds only the tables Marks finds. Numbers that can be read in two ways, such as `12.750`, stay text.
+- Excel holds only the tables Marks finds. Amounts such as `Rp 1.250.000` become numbers. A number that can be read in two ways, such as `12.750`, becomes one only if the rest of its column makes it clear, and stays text otherwise.
 - `.doc`, `.ppt` and `.rtf` must be saved as `.docx` or `.pptx` before they can become Markdown.
 - Other PDFs are printed by Microsoft Edge.
+
+- Scanned PDFs have no text to find, select or search. Turn them into Markdown first.
+- Pictures of a Markdown file come along when they are in the same folder and you add the folder, or both together. Otherwise Marks says that they are missing.
+- Backups made before version 1.7 may miss pictures that were replaced.
 
 ## Develop
 
@@ -45,7 +52,7 @@ Uninstalling Marks leaves this folder alone. Settings are in `%APPDATA%\Marks`.
     .venv\Scripts\python -m marks                 # the app
     .venv\Scripts\python -m marks --serve 8765    # without a window, prints an address
     .venv\Scripts\python -m pytest
-    .\build.ps1                                   # dist\Marks-Setup-1.6.2.exe (needs Inno Setup 6)
+    .\build.ps1                                   # dist\Marks-Setup-1.7.0.exe (needs Inno Setup 6)
 
 The Satoshi font files are not in git, because their license does not allow passing them on. Download them from fontshare.com and put `Satoshi-Variable.woff2` and `Satoshi-VariableItalic.woff2` in `ui/src/fonts`.
 

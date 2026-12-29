@@ -1,5 +1,6 @@
-/** Every place in `root` where `query` occurs, also across bold or linked words. */
-export function findRanges(root: HTMLElement, query: string): Range[] {
+/** Every place in `root` where `query` occurs, also across bold or linked words.
+    With `loose`, every place of its single words if the whole does not occur. */
+export function findRanges(root: HTMLElement, query: string, loose = false): Range[] {
   const want = query.replace(/\s+/g, ' ').trim().toLowerCase()
   if (!want) return []
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
@@ -24,10 +25,17 @@ export function findRanges(root: HTMLElement, query: string): Range[] {
     return [nodes[lo].node, Math.min(pos - nodes[lo].start, nodes[lo].node.length)] as const
   }
   const out: Range[] = []
-  for (let i = all.indexOf(want); i >= 0 && out.length < 2000; i = all.indexOf(want, i + want.length)) {
+  const places = (word: string) => {
+    const found: [number, number][] = []
+    for (let i = all.indexOf(word); i >= 0 && found.length < 2000; i = all.indexOf(word, i + word.length)) found.push([i, i + word.length])
+    return found
+  }
+  let found = places(want)
+  if (!found.length && loose) found = [...new Set(want.split(' '))].flatMap(places).sort((a, b) => a[0] - b[0])
+  for (const [from, to] of found) {
     const range = document.createRange()
-    range.setStart(...at(i, false))
-    range.setEnd(...at(i + want.length, true))
+    range.setStart(...at(from, false))
+    range.setEnd(...at(to, true))
     out.push(range)
   }
   return out

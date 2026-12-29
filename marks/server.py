@@ -8,6 +8,7 @@ import secrets
 import shutil
 import subprocess
 import threading
+import time
 import webbrowser
 from collections import OrderedDict
 from pathlib import Path
@@ -19,15 +20,18 @@ import bottle
 from . import __version__
 from .compress import KINDS, LEVELS
 from .conversions import Conversions
+from .converter import pictures_beside
 from .engine import Engine, Stopped
 from .export import export
 from .folders import DOCUMENTS, Folder
+from .index import Index
 from .library import Conflict, Library, LibraryError
 from .targets import POWERPOINT, TARGETS, WORD
 
 UI = Path(__file__).parent / "ui"
 PICTURES = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".svg"}
-CLOUD = ("onedrive", "dropbox", "google drive", "googledrive", "icloud", "box sync")
+CLOUD = ("onedrive", "dropbox", "google drive", "googledrive", "icloud", "box sync", "nextcloud", "owncloud", "pcloud", "proton drive")
+CLOUD_NAMES = {"my drive", "drive saya", "shared drives", "drive bersama", "box", "mega", "megasync", "sync", "syncthing"}    # the whole name
 DEFAULTS = {"library": "", "theme": "system", "textSize": "medium", "recent": [], "favorites": [],
             "folders": [], "sidebar": True, "target": "markdown", "scanFields": "separate", "window": "borderless"}
 
@@ -59,17 +63,23 @@ class Service:
         self.settings = Settings(data)
         self.native = native                      # file dialogs; None when there is no window
         self.token = token or secrets.token_urlsafe(32)
-        self.library = Library(self.settings.values["library"] or Path.home() / "Marks", DOCUMENTS)
+        chosen = self.settings.values["library"]
+        # A folder the user chose may be on a drive that is not connected. Then it is not made anew.
+        self.library = Library(chosen or Path.home() / "Marks", DOCUMENTS, create=not chosen)
+        self.unsaved = False                      # whether the window holds text that is not saved
+        self.settings.update(recent=recents(self.settings.values["recent"]))
         self.previews, self.preview_turn = Previews(Path(data) / "previews"), 0
         self.scans, self.scan_turn = OrderedDict(), 0                 # pictures on show in Image to text
         self.shrinks, self.shrink_turn = OrderedDict(), 0             # files on show in Compress
-        self.conversions = Conversions(lambda: self.library, Path(data) / "incoming")
+        self.conversions = Conversions(lambda: self.library, Path(data) / "incoming", self._remember)
+        self.index = Index(Path(data) / "search", lambda: self.library.documents())
         self.pages, self.page_lock = OrderedDict(), threading.Lock()
         self.app = self._routes()
 
     def close(self):
         self.conversions.close()
         self.previews.close()
+        self.index.close()
 
     # ---- requests
 
@@ -140,6 +150,7 @@ class Service:
 
         @app.get("/")
         def index():
+            self.unsaved = False
             answer = bottle.static_file("index.html", root=str(UI))
             if request.query.get("token"):
                 answer.set_cookie("marks", self.token, httponly=True, samesite="strict", path="/")
@@ -198,10 +209,10 @@ class Service:
         def state(body):
             values = self.settings.values
             listing = self.library.listing()
-            known = {m["id"] for m in listing["marks"]}
             for m in listing["marks"]:
                 m["favorite"] = m["favorite"] or m["id"] in values["favorites"]
-            return {**listing, "recent": [r for r in values["recent"] if r in known],
+            self.index.look()
+            return {**listing, "recent": latest(listing["marks"], dict(values["recent"])),
                     "conversions": self.conversions.list(), "version": __version__, "native": bool(self.native),
                     "targets": TARGETS, "views": [{"root": f.key, "name": f.name, "path": str(f.root)} for f in self.folders()],
                     "settings": {"theme": values["theme"], "textSize": values["textSize"],
@@ -209,7 +220,7 @@ class Service:
                                  "scanFields": "joined" if values["scanFields"] == "joined" else "separate",
                                  "window": "windowed" if values["window"] == "windowed" else "borderless",
                                  "target": values["target"] if values["target"] in TARGETS else "markdown",
-                                 "library": str(self.library.root), "synced": is_synced(self.library.root)}}
+                                 "library": str(self.library.root), "missing": not self.library.present, "synced": is_synced(self.library.root)}}
 
         @api("GET", "/api/conversions")
         def conversions(body):
@@ -232,7 +243,27 @@ class Service:
 
         @api("GET", "/api/search")
         def search(body):
-            return self.library.search(request.query.getunicode("q") or "")
+            unread = []
+
+            def text_of(path):
+                text = self.index.text(path)
+                if text is None:
+                    unread.append(path)
+                return text
+            marks = self.library.search(request.query.getunicode("q") or "", text_of=text_of)
+            if unread:
+                self.index.look()
+            return {"marks": marks, "unread": len(unread)}
+
+        @api("GET", "/api/page-text")
+        def page_text(body):
+            """The lines of one page, to select and copy."""
+            return self._page_text(self._shown(request.query.key), int(request.query.n or 1))
+
+        @api("GET", "/api/page-find")
+        def page_find(body):
+            """Where words occur in the pages on show."""
+            return self._page_find(self._shown(request.query.key), request.query.getunicode("q") or "", bool(request.query.words))
 
         @api("POST", "/api/scan")
         def scan(body):
@@ -246,11 +277,22 @@ class Service:
 
         # ---- changing
 
+        def sent_pictures():
+            """The pictures next to uploaded Markdown files: {number of the file: [(link, content)]}."""
+            files, found = iter(request.files.getall("picture")), {}
+            for number, links in json.loads(request.forms.getunicode("links") or "{}").items():
+                found[int(number)] = [(link, next(files).file.read()) for link in links]
+            return found
+
+        def beside(path):
+            return pictures_beside(path) if path.suffix.lower() in (".md", ".markdown") else ()
+
         @api("POST", "/api/add")
         def add(body):
             file = request.files.get("file")
             return self.conversions.add(file.raw_filename, file.file, request.forms.getunicode("folder") or "",
-                                        request.forms.target or "markdown")
+                                        request.forms.target or "markdown", sub=request.forms.getunicode("sub") or "",
+                                        pictures=sent_pictures().get(0, ()))
 
         @api("POST", "/api/compress")
         def compress(body):
@@ -312,18 +354,19 @@ class Service:
             uploaded file, or the place of a document that Marks can already see."""
             uploads, parts = request.files.getall("file"), []
             try:
+                pictures = sent_pictures()
                 for entry in json.loads(request.forms.getunicode("order")):
                     if isinstance(entry, int) and 0 <= entry < len(uploads):
-                        parts.append((uploads[entry].raw_filename, uploads[entry].file))
+                        parts.append((uploads[entry].raw_filename, uploads[entry].file, pictures.get(entry, ())))
                     else:
                         path = self._file(entry["root"], entry["path"])
-                        parts.append((path.name, open(path, "rb")))
+                        parts.append((path.name, open(path, "rb"), beside(path)))
                 return self.conversions.combine(request.forms.getunicode("name") or "", parts,
                                                 request.forms.getunicode("folder") or "")
-            except (TypeError, KeyError, ValueError) as e:
+            except (TypeError, KeyError, ValueError, StopIteration) as e:
                 raise LibraryError("Those files could not be read. Add them again.") from e
             finally:
-                for _, stream in parts:
+                for _, stream, _ in parts:
                     stream.close()
 
         @api("POST", "/api/convert")
@@ -332,7 +375,7 @@ class Service:
             path = self._file(body["root"], body["path"])
             folder = self.library.id(path.parent) if not body["root"] and path.parent != self.library.root else ""
             with open(path, "rb") as file:
-                return self.conversions.add(path.name, file, folder, body["target"])
+                return self.conversions.add(path.name, file, folder, body["target"], pictures=beside(path))
 
         @api("POST", "/api/conversion/<action>")
         def conversion(body, action):
@@ -350,6 +393,15 @@ class Service:
         def save(body):
             return {"version": self.library.correct(body["id"], body["text"], body["version"])}
 
+        @api("POST", "/api/mark/restore")
+        def restore(body):
+            self.library.restore(body["id"], body["name"])
+
+        @api("POST", "/api/unsaved")
+        def unsaved(body):
+            """The window tells whether closing it would lose text."""
+            self.unsaved = bool(body["value"])
+
         @api("POST", "/api/mark/favorite")
         def favorite(body):
             if body["id"].lower().endswith(".md"):
@@ -361,8 +413,9 @@ class Service:
 
         @api("POST", "/api/mark/move")
         def move(body):
-            new = self.library.move(body["id"], body.get("folder"), body.get("name"))
-            self._renamed(lambda r: new if r == body["id"] else r)
+            with self.library.lock:
+                new = self.library.move(body["id"], body.get("folder"), body.get("name"))
+                self._renamed(lambda r: new if r == body["id"] else r)
             return {"id": new}
 
         @api("POST", "/api/mark/delete")
@@ -371,8 +424,7 @@ class Service:
 
         @api("POST", "/api/mark/opened")
         def opened(body):
-            recent = [body["id"], *(r for r in self.settings.values["recent"] if r != body["id"])]
-            self.settings.update(recent=recent[:20])
+            self._remember(body["id"])
 
         @api("POST", "/api/folder/create")
         def create_folder(body):
@@ -380,9 +432,16 @@ class Service:
 
         @api("POST", "/api/folder/rename")
         def rename_folder(body):
-            old = body["id"]
-            new = self.library.rename_folder(old, body["name"])
-            self._renamed(lambda r: new + r[len(old):] if r.startswith(old + "/") else r)
+            with self.library.lock:
+                return moved_folder(body["id"], self.library.rename_folder(body["id"], body["name"]))
+
+        @api("POST", "/api/folder/move")
+        def move_folder(body):
+            with self.library.lock:
+                return moved_folder(body["id"], self.library.move_folder(body["id"], body["parent"]))
+
+        def moved_folder(old, new):
+            self._renamed(lambda r: new + r[len(old):] if r == old or r.startswith(old + "/") else r)
             return {"id": new}
 
         @api("POST", "/api/folder/delete")
@@ -431,7 +490,8 @@ class Service:
         def choose(body):
             if self.conversions.busy():
                 raise LibraryError("Wait until all files are converted, then change the folder.")
-            folder = self.native.choose_folder(str(self.library.root)) if self.native else None
+            start = self.library.root if self.library.present else Path.home()
+            folder = self.native.choose_folder(str(start)) if self.native else None
             if folder:
                 self.library = Library(folder, DOCUMENTS)
                 self.settings.update(library=str(self.library.root), recent=[], favorites=[])
@@ -468,7 +528,16 @@ class Service:
         return app
 
     def _renamed(self, change):
-        self.settings.update(**{k: [change(r) for r in self.settings.values[k]] for k in ("recent", "favorites")})
+        with self.settings.lock:
+            values = self.settings.values
+            self.settings.update(recent=[[change(r), t] for r, t in values["recent"]], favorites=[change(f) for f in values["favorites"]])
+        self.conversions.renamed(change)
+
+    def _remember(self, item):
+        """Something was opened or added now."""
+        if not item.startswith("folder:"):
+            with self.settings.lock:
+                self.settings.update(recent=[[item, time.time()], *(r for r in self.settings.values["recent"] if r[0] != item)][:40])
 
     # ---- documents
 
@@ -579,6 +648,52 @@ class Service:
             except Exception:
                 return {"kind": "none", "message": "This file could not be read. It may be damaged."}
 
+    def _shown(self, key):
+        if key not in self.previews.pages or not self.previews.pages[key].is_file():
+            raise LibraryError("Open the document again.")
+        return self.previews.pages[key]
+
+    def _page_text(self, file, number):
+        """Lines as [left, top, width, height, text], as parts of the page."""
+        import pymupdf
+        with self.page_lock, pymupdf.open(file) as pdf:
+            if not 1 <= number <= pdf.page_count:
+                raise ValueError(number)
+            page, lines = pdf[number - 1], []
+            turn = page.rotation_matrix          # positions are those of the page before it was turned
+            for block in page.get_text("dict", flags=pymupdf.TEXTFLAGS_DICT & ~pymupdf.TEXT_PRESERVE_IMAGES)["blocks"]:
+                for line in block.get("lines", ()):
+                    text, (x, y) = "".join(s["text"] for s in line["spans"]), line["dir"]
+                    if not text.strip() or x * turn.a + y * turn.c < .9:      # not from left to right
+                        continue
+                    lines.append([*share(pymupdf.Rect(line["bbox"]) * turn, page.rect), text])
+            return {"lines": lines}
+
+    def _page_find(self, file, query, words):
+        """All places of `query`, or of its single words if `words` and it occurs nowhere."""
+        import pymupdf
+        wanted, hits, letters = query.strip(), [], False
+        if not wanted:
+            return {"hits": [], "text": True}
+        with self.page_lock:
+            pdf = pymupdf.open(file)
+        try:
+            for terms in [[wanted]] + ([wanted.split()] if words and " " in wanted else []):
+                for number in range(pdf.page_count):
+                    with self.page_lock:         # page by page, so that the pages can still be drawn
+                        page = pdf[number]
+                        letters = letters or bool(page.get_text().strip())
+                        found = [r * page.rotation_matrix for term in terms for r in page.search_for(term)]
+                        hits += [{"page": number + 1, "at": share(r, page.rect)} for r in sorted(found, key=lambda r: (round(r.y0), r.x0))]
+                    if len(hits) > 2000:
+                        return {"hits": hits, "text": True}
+                if hits:
+                    break
+            return {"hits": hits, "text": letters}
+        finally:
+            with self.page_lock:
+                pdf.close()
+
     def _page(self, file, number, width):
         import pymupdf
         key = (str(file), file.stat().st_mtime_ns, number, width)
@@ -634,12 +749,55 @@ class Previews:
         shutil.rmtree(self.folder, ignore_errors=True)
 
 
+def share(rect, page):
+    """A rectangle in parts of the page, so that it fits at every size."""
+    return [round((rect.x0 - page.x0) / page.width, 5), round((rect.y0 - page.y0) / page.height, 5),
+            round(rect.width / page.width, 5), round(rect.height / page.height, 5)]
+
+
+def recents(stored):
+    """[id, time] pairs. Older versions of Marks kept only the ids, newest first."""
+    now = time.time()
+    return [[r, now - n] if isinstance(r, str) else r for n, r in enumerate(stored or [])]
+
+
+def latest(marks, opened, limit=20):
+    """The ids of what was opened, added or changed last. Of a set of new pictures only the first counts."""
+    out, folders = [], set()
+    for m in sorted(marks, key=lambda m: -max(opened.get(m["id"], 0), m["created"] or 0, m["modified"])):
+        if m["id"] not in opened and "." + m["type"] in PICTURES:
+            if m["folder"] in folders and m["folder"]:
+                continue
+            folders.add(m["folder"])
+        out.append(m["id"])
+        if len(out) == limit:
+            break
+    return out
+
+
+def cloud_roots():
+    """Folders that cloud services registered with Windows."""
+    import winreg
+    out = []
+    try:
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\SyncRootManager") as roots:
+            for n in range(winreg.QueryInfoKey(roots)[0]):
+                try:
+                    with winreg.OpenKey(roots, winreg.EnumKey(roots, n) + r"\UserSyncRoots") as users:
+                        out += [str(winreg.EnumValue(users, i)[1]).lower().rstrip("\\") for i in range(winreg.QueryInfoKey(users)[1])]
+                except OSError:
+                    continue
+    except OSError:
+        pass
+    return out
+
+
 def is_synced(folder):
     """Whether a cloud service probably uploads this folder."""
     folder = str(folder).lower()
-    known = [os.environ.get(k, "").lower() for k in ("OneDrive", "OneDriveCommercial", "OneDriveConsumer")]
+    known = [*(os.environ.get(k, "").lower() for k in ("OneDrive", "OneDriveCommercial", "OneDriveConsumer")), *cloud_roots()]
     return any(k and (folder == k or folder.startswith(k + os.sep)) for k in known) or \
-        any(part.startswith(CLOUD) for part in Path(folder).parts)
+        any(part.startswith(CLOUD) or part in CLOUD_NAMES for part in Path(folder).parts)
 
 
 class _Server(ThreadingMixIn, WSGIServer):

@@ -29,8 +29,8 @@ export function MarkRow({ mark, place }: { mark: MarkSummary; place?: boolean })
       <DropdownMenu align="end" aria-label={`Actions for ${mark.name}`}
         trigger={({ triggerProps }) => <IconButton size="sm" label={`Actions for ${mark.name}`} icon={<Ellipsis size={16} />} {...triggerProps} />}
         items={[
-          ...(text ? [] : targets('', mark.id, mark.type)),
-          { label: 'Rename', divider: !text, onSelect: () => ask({ kind: 'rename', mark }) },
+          ...targets('', mark.id, text ? 'md' : mark.type),
+          { label: 'Rename', divider: true, onSelect: () => ask({ kind: 'rename', mark }) },
           { label: 'Move to folder', onSelect: () => ask({ kind: 'move', mark }) },
           { label: 'Show in File Explorer', onSelect: () => void post('/api/open', { what: 'folder', path: mark.id }).catch((e) => toast(errorText(e), 'danger')) },
           { label: 'Delete', danger: true, divider: true, onSelect: () => ask({ kind: 'delete', mark }) },
@@ -67,6 +67,7 @@ export function ListPage() {
           trigger={({ triggerProps }) => <IconButton variant="secondary" label="Folder actions" icon={<Ellipsis size={16} />} {...triggerProps} />}
           items={[
             { label: 'Rename folder', onSelect: () => ask({ kind: 'rename-folder', folder }) },
+            { label: 'Move folder', onSelect: () => ask({ kind: 'move-folder', folder }) },
             { label: 'Delete folder', danger: true, divider: true, onSelect: () => ask({ kind: 'delete-folder', folder }) },
           ]} />}
       </header>

@@ -12,8 +12,9 @@ import uuid
 from pathlib import Path
 
 from . import converter
-from .converter import CONVERTERS, OLD_FORMATS, ConvertError
+from .converter import CONVERTERS, MISSING, OLD_FORMATS, ConvertError
 from .export import print_pdf, wrap
+from .library import plain_markdown
 
 PICTURES = (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff")
 WORD = (".docx", ".docm", ".doc", ".rtf", ".odt")
@@ -83,7 +84,13 @@ def combine(parts, out, progress=lambda text: None, helper=lambda pid: None):
                         raise ConvertError("This PDF is locked with a password. Remove the password, then add it again.")
                     if not pdf.page_count:
                         raise ConvertError("This PDF has no pages.")
-                    marks.append([1, Path(name).stem, whole.page_count + 1])
+                    first, deep, last = whole.page_count + 1, int(len(parts) > 1), int(len(parts) > 1)
+                    if deep:
+                        marks.append([1, Path(name).stem, first])
+                    for level, title, page in pdf.get_toc():      # its own bookmarks, below its name
+                        if page > 0:
+                            last = min(level + deep, last + 1)
+                            marks.append([last, title, page + first - 1])
                     whole.insert_pdf(pdf)
             except (ConvertError, MemoryError) as e:
                 if isinstance(e, MemoryError) or len(parts) == 1:
@@ -91,7 +98,7 @@ def combine(parts, out, progress=lambda text: None, helper=lambda pid: None):
                 raise ConvertError(f"{name}: {e}") from e
             except Exception as e:
                 raise ConvertError(f"{name}: This file could not be read. It may be damaged.") from e
-        if len(parts) > 1:
+        if marks:
             whole.set_toc(marks)
         progress("Saving the PDF")
         whole.save(out / "result.pdf", garbage=3, deflate=True)
@@ -142,6 +149,7 @@ def markdown_to_html(doc):
     for picture in body.find_all("img"):
         data = doc.images.get(str(picture.get("src", "")).removeprefix("files/"))
         if data is None:
+            doc.warn(MISSING)
             picture.decompose()
         else:
             kind = {"jpg": "jpeg", "svg": "svg+xml"}.get(picture["src"].rsplit(".", 1)[-1].lower(), picture["src"].rsplit(".", 1)[-1].lower())
@@ -340,23 +348,80 @@ def to_word(path, target, progress, helper):
         soup = clean(MarkdownIt("commonmark", {"html": True}).enable(["table", "strikethrough"]).render(doc.markdown))
     notes = docx_writer.write(soup, {f"files/{name}": data for name, data in doc.images.items()}, target, path.stem)
     simple = ["The text can be edited, but the layout is simpler than in the original."] if suffix in (".pdf", ".pptx") else []
-    return simple + doc.warnings + notes
+    return list(dict.fromkeys(simple + doc.warnings + notes))
 
 
 # ---- Excel
 
 NUMBER = re.compile(r"-?(0|[1-9]\d{0,14})(\.\d+)?")
+RUPIAH = re.compile(r"(-?)\s*(?:rp|idr)\.?\s*(-?)(.+?)(?:,-+)?", re.I)
+DOLLAR = re.compile(r"(-?)\s*(?:us)?\$\s*(-?)(.+)", re.I)
+GROUPS = {".": re.compile(r"[1-9]\d{0,2}((?:\.\d{3})+)(,\d+)?"), ",": re.compile(r"[1-9]\d{0,2}((?:,\d{3})+)(\.\d+)?")}
 
 
-def value(text):
+def grouped(text):
+    """What separates the thousands in a number like 1.250.000 or 1,250.75, if that is certain."""
+    for mark, form in GROUPS.items():
+        m = form.fullmatch(text.lstrip("-"))
+        if m and (m[2] or len(m[1]) > 4):
+            parts = text.lstrip("-").split(mark)
+            address = mark == "." and len(parts) == 4 and not m[2] and all(int(p) < 256 for p in parts)
+            return None if address else mark     # 192.168.100.200 is not a number
+    return None
+
+
+def value(text, thousands=None):
     """A number only where nobody can read it differently.
 
     007 and long card numbers stay text. So does 12.750: that is twelve and a
-    bit in English and twelve thousand in Indonesian.
+    bit in English and twelve thousand in Indonesian. `thousands` settles it: the
+    separator that the rest of the column uses.
     """
+    return number(text, thousands)[0]
+
+
+def number(text, thousands=None):
+    """(value, format for Excel). The format is None for plain numbers and text."""
+    plain, sign, money = text, "", ""
+    for form, mark, name in ((RUPIAH, ".", '"Rp"\\ '), (DOLLAR, ",", '"$"')):
+        m = form.fullmatch(text)
+        if m and re.fullmatch(r"\d[\d.,]*", m[3]) and not (m[1] and m[2]):
+            plain, sign, money = m[3], m[1] or m[2], name
+            thousands = grouped(plain) or mark
+            if re.fullmatch(r"\d{1,3}[.,]\d{3}", plain) and mark not in plain:
+                return text, None                # Rp 12,750 may be twelve or twelve thousand
+    if not money:
+        thousands = grouped(text) or thousands
+        plain, sign = text.lstrip("-"), "-" if re.match(r"-[^-]", text) else ""
+        if text.startswith("--"):
+            return text, None
+    decimal = {".": ",", ",": "."}.get(thousands)
+    if thousands:
+        m = GROUPS[thousands].fullmatch(plain)
+        simple = re.fullmatch(rf"(0|[1-9]\d{{0,14}})(?:{re.escape(decimal)}\d+)?", plain)
+        if (m or simple) and sum(c.isdigit() for c in plain) <= 15:
+            digits = sign + plain.replace(thousands, "").replace(decimal, ".")
+            places = len(digits.partition(".")[2])
+            shape = (f"{money}#,##0" if m or money else "0") + ("." + "0" * places if places else "")
+            return (float(digits) if places else int(digits)), shape if m or money else None
+        return text, None
     if NUMBER.fullmatch(text) and not re.search(r"\.\d{3}$", text) and len(text) <= 16:
-        return float(text) if "." in text else int(text)
-    return text
+        return (float(text) if "." in text else int(text)), None
+    return text, None
+
+
+def separator(column):
+    """The thousands separator of a column, if its clear numbers agree on one."""
+    found = set()
+    for text in column:
+        rupiah = RUPIAH.fullmatch(text)
+        amount = rupiah[3] if rupiah else text
+        mark = grouped(amount) or ("." if rupiah and re.fullmatch(r"\d{1,3}\.\d{3}", amount) else None)
+        if mark:
+            found.add(mark)
+        elif re.fullmatch(r"-?\d+\.(\d{1,2}|\d{4,})", text):       # 12.5: the dot is the decimal sign
+            found.add(",")
+    return found.pop() if len(found) == 1 else None
 
 
 def to_excel(path, target, progress, helper):
@@ -394,13 +459,17 @@ def to_excel(path, target, progress, helper):
         names.add(name.lower())
         sheet = book.create_sheet(name)
         widths = {}
+        marks = [separator([row[x] for row in rows if x < len(row)]) for x in range(max(map(len, rows)))]
         for y, row in enumerate(rows, 1):
             for x, text in enumerate(row, 1):
                 if len(text) > 32767:
                     text, note = text[:32767], "Very long cells were cut, because Excel allows 32,767 characters."
                     notes.append(note) if note not in notes else None
                 cell = sheet.cell(y, x)
-                cell.value = found = value(text) if text else None
+                found, shape = number(text, marks[x - 1]) if text else (None, None)
+                cell.value = found
+                if shape:
+                    cell.number_format = shape
                 if isinstance(found, str):
                     cell.data_type = "s"         # text that starts with = is not a formula
                 if y == 1:

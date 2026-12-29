@@ -13,7 +13,8 @@ import { useToast } from './Toasts'
 export function Dialogs({ ask, close }: { ask: Ask | null; close: () => void }) {
   if (!ask) return null
   if (ask.kind === 'settings') return <Settings close={close} />
-  if (ask.kind === 'move') return <Move ask={ask} close={close} />
+  if (ask.kind === 'versions') return <Versions ask={ask} close={close} />
+  if (ask.kind === 'move' || ask.kind === 'move-folder') return <Move ask={ask} close={close} />
   if (ask.kind === 'rename' || ask.kind === 'rename-folder') return <Name ask={ask} close={close} />
   return <Confirm ask={ask} close={close} />
 }
@@ -62,29 +63,37 @@ function Name({ ask, close }: { ask: Of<'rename' | 'rename-folder'>; close: () =
 
 const NEW = '*'          // not allowed in a folder name, so it cannot be a real folder
 
-function Move({ ask, close }: { ask: Of<'move'>; close: () => void }) {
+const TOP = '/'          // stands for the Library itself: a Select needs a value that is not empty
+
+function Move({ ask, close }: { ask: Of<'move' | 'move-folder'>; close: () => void }) {
   const { state, view, go, refresh } = useActions()
-  const [folder, setFolder] = useState(ask.mark.folder)
+  const moving = ask.kind === 'move-folder' ? ask.folder : null
+  const now = ask.kind === 'move' ? ask.mark.folder : ask.folder.split('/').slice(0, -1).join('/')
+  const [folder, setFolder] = useState(now)
   const [name, setName] = useState('')
+  const [inside, setInside] = useState(now)          // where a new folder goes
+  const folders = [{ value: TOP, label: 'Library' }, ...state.folders.filter((f) => f !== moving && !f.startsWith(`${moving}/`)).map((f) => ({ value: f, label: f.split('/').join(' / ') }))]
   const fresh = folder === NEW
   const toast = useToast()
   const save = async () => {
     try {
-      const to = fresh ? (await post<{ id: string }>('/api/folder/create', { parent: '', name })).id : folder
-      const { id } = await post<{ id: string }>('/api/mark/move', { id: ask.mark.id, folder: to })
+      const to = fresh ? (await post<{ id: string }>('/api/folder/create', { parent: inside, name })).id : folder
+      const { id } = ask.kind === 'move' ? await post<{ id: string }>('/api/mark/move', { id: ask.mark.id, folder: to })
+        : await post<{ id: string }>('/api/folder/move', { id: ask.folder, parent: to })
       await refresh()
-      if (shows(view, ask.mark.id)) go(viewOf(id))
+      if (ask.kind === 'move-folder') go({ name: 'folder', folder: id })
+      else if (shows(view, ask.mark.id)) go(viewOf(id))
       toast(`Moved to ${folderName(to)}`)
       close()
     } catch (e) { toast(errorText(e), 'danger') }
   }
   return (
-    <Dialog open size="sm" title="Move document" description={ask.mark.name} onOpenChange={(o) => !o && close()} footer={<>
+    <Dialog open size="sm" title={moving ? 'Move folder' : 'Move document'} description={ask.kind === 'move' ? ask.mark.name : folderName(ask.folder)} onOpenChange={(o) => !o && close()} footer={<>
       <Button variant="secondary" onClick={close}>Cancel</Button>
-      <Button onClick={save} disabled={folder === ask.mark.folder || (fresh && !name.trim())}>Move</Button></>}>
-      <Select label="Folder" value={folder || '/'} onChange={(v) => setFolder(v === '/' ? '' : v)}
-        options={[{ value: '/', label: 'Library' }, ...state.folders.map((f) => ({ value: f, label: f.split('/').join(' / ') })), { value: NEW, label: 'New folder' }]} />
-      {fresh && <div className="move-name"><TextField label="Folder name" value={name} maxLength={120} autoFocus onChange={(e) => setName(e.target.value)} /></div>}
+      <Button onClick={save} disabled={folder === now || (fresh && !name.trim())}>Move</Button></>}>
+      <Select label={moving ? 'Move into' : 'Folder'} value={folder || TOP} onChange={(v) => setFolder(v === TOP ? '' : v)} options={[...folders, { value: NEW, label: 'New folder' }]} />
+      {fresh && <div className="move-name"><TextField label="Folder name" value={name} maxLength={120} autoFocus onChange={(e) => setName(e.target.value)} />
+        {folders.length > 1 && <Select label="Inside" value={inside || TOP} onChange={(v) => setInside(v === TOP ? '' : v)} options={folders} />}</div>}
     </Dialog>
   )
 }
@@ -103,8 +112,8 @@ function Confirm({ ask, close }: { ask: Of<'delete' | 'delete-folder' | 'again'>
     body: inside ? `The folder and ${plural(inside, 'document')} in it go to the Recycle Bin.` : 'The folder goes to the Recycle Bin.',
   } : {
     title: 'Convert again?', confirm: 'Convert again',
-    body: ask.mark.corrected ? 'Your corrections will be replaced by a new conversion. The current text is kept as a backup file next to the original.'
-      : 'The text is replaced by a new conversion. The current text is kept as a backup file next to the original.',
+    body: ask.mark.corrected ? 'Your corrections will be replaced by a new conversion. You can bring the current text back with Earlier versions.'
+      : 'The text is replaced by a new conversion. You can bring the current text back with Earlier versions.',
   }
   const run = async () => {
     try {
@@ -122,6 +131,29 @@ function Confirm({ ask, close }: { ask: Of<'delete' | 'delete-folder' | 'again'>
   }
   return <AlertDialog open danger={ask.kind !== 'again'} title={text.title} description={text.body} confirmLabel={text.confirm}
     onConfirm={run} onOpenChange={(o) => !o && close()} />
+}
+
+/** Texts that a new conversion replaced. */
+function Versions({ ask: { mark }, close }: { ask: Of<'versions'>; close: () => void }) {
+  const { refresh } = useActions()
+  const toast = useToast()
+  const [busy, setBusy] = useState('')
+  const restore = async (name: string) => {
+    setBusy(name)
+    try {
+      await post('/api/mark/restore', { id: mark.id, name })
+      await refresh()
+      toast('Earlier version restored')
+      close()
+    } catch (e) { toast(errorText(e), 'danger'); setBusy('') }
+  }
+  return (
+    <Dialog open size="sm" title="Earlier versions" description="Restoring one keeps the current text here as well." onOpenChange={(o) => !o && close()} footer={<Button onClick={close}>Done</Button>}>
+      <ul className="versions">{mark.backups.map((b) => (
+        <li key={b.name}><span>{new Date(b.time * 1000).toLocaleDateString('en', { day: 'numeric', month: 'short', year: 'numeric' })}, {new Date(b.time * 1000).toLocaleTimeString('en', { hour: 'numeric', minute: '2-digit' })}<small>{plural(b.words, 'word')}</small></span>
+          <Button size="sm" variant="secondary" loading={busy === b.name} disabled={!!busy} onClick={() => restore(b.name)}>Restore</Button></li>))}</ul>
+    </Dialog>
+  )
 }
 
 function Settings({ close }: { close: () => void }) {

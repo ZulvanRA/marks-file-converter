@@ -5,13 +5,13 @@ export type View =
   | { name: 'home' } | { name: 'favorites' } | { name: 'scan' } | { name: 'compress' }
   | { name: 'folder'; folder: string } | { name: 'mark'; id: string; find?: string }
   /** A document that is not Markdown. `root` is empty for the Library. */
-  | { name: 'file'; root: string; path: string }
+  | { name: 'file'; root: string; path: string; find?: string }
   /** A folder of the computer that the user looks into. */
   | { name: 'outside'; root: string; path: string }
 
 export type Ask =
   | { kind: 'rename'; mark: MarkSummary } | { kind: 'move'; mark: MarkSummary } | { kind: 'delete'; mark: MarkSummary }
-  | { kind: 'again'; mark: Mark }
+  | { kind: 'again'; mark: Mark } | { kind: 'versions'; mark: Mark } | { kind: 'move-folder'; folder: string }
   | { kind: 'rename-folder'; folder: string } | { kind: 'delete-folder'; folder: string }
   | { kind: 'settings' }
 
@@ -43,4 +43,4 @@ export const folderName = (path: string) => path.split('/').pop() || 'Library'
 /** Where something in the Library opens: a folder, a Mark, or another document. */
 export const viewOf = (id: string, find?: string): View =>
   id.startsWith('folder:') ? { name: 'folder', folder: id.slice(7) }
-    : id.toLowerCase().endsWith('.md') ? { name: 'mark', id, find } : { name: 'file', root: '', path: id }
+    : id.toLowerCase().endsWith('.md') ? { name: 'mark', id, find } : { name: 'file', root: '', path: id, find }

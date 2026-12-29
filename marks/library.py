@@ -6,6 +6,7 @@ elsewhere, so the user can move or copy a Library without Marks.
 
 A Mark's id is its path inside the Library, written with forward slashes.
 """
+import codecs
 import hashlib
 import json
 import os
@@ -55,18 +56,50 @@ def version_of(data):
     return hashlib.sha1(data).hexdigest()
 
 
+def read_text(data):
+    """The text of a Markdown file, also of an old one that is not UTF-8."""
+    for bom, encoding in ((codecs.BOM_UTF8, "utf-8-sig"), (codecs.BOM_UTF16_LE, "utf-16"), (codecs.BOM_UTF16_BE, "utf-16")):
+        if data.startswith(bom):
+            return data.decode(encoding, "replace")
+    for encoding in ("utf-8", "cp1252"):
+        try:
+            return data.decode(encoding)
+        except UnicodeDecodeError:
+            pass
+    return data.decode("latin-1")                 # every byte has a letter, so nothing is lost
+
+
+def is_utf8(data):
+    try:
+        data.decode("utf-8")
+        return True
+    except UnicodeDecodeError:
+        return False
+
+
+def searchable(text):
+    """What a reader sees: without the addresses of links and pictures, and without tags."""
+    return re.sub(r"\]\([^)\n]*\)|<[^>\n]*>", lambda m: "]" if m[0][0] == "]" else " ", plain_markdown(text))
+
+
 def plain_markdown(text):
     """Markdown without the page markers Marks uses to follow the Original."""
     return _PAGE.sub("", text)
 
 
 class Library:
-    def __init__(self, root, types=()):
+    def __init__(self, root, types=(), create=True):
         self.types = {t for t in types if t != ".md"}      # files listed next to the Marks
         self.root = Path(root).resolve()
-        self.root.mkdir(parents=True, exist_ok=True)
+        if create:
+            self.root.mkdir(parents=True, exist_ok=True)
         self.lock = threading.RLock()
-        self._texts, self._metas = {}, {}
+        self._texts, self._metas, self._plain = {}, {}, {}
+
+    @property
+    def present(self):
+        """False while the folder is away, such as on a drive that is not connected."""
+        return self.root.is_dir()
 
     # ---- paths
 
@@ -80,8 +113,18 @@ class Library:
     def folder(self, relative):
         path = self._inside(relative)
         if not path.is_dir():
-            raise LibraryError("That folder no longer exists.")
+            raise LibraryError("That folder no longer exists." if self.present else "Your Library folder cannot be found.")
         return path
+
+    def make_folder(self, relative):
+        """This folder, made now if it does not exist yet."""
+        path = self._inside(relative)
+        self.folder("")
+        try:
+            path.mkdir(parents=True, exist_ok=True)
+        except OSError as e:
+            raise LibraryError(f"The folder could not be made: {e.strerror or e}") from e
+        return self.id(path) if path != self.root else ""
 
     def document(self, item):
         """Any document in the Library: a Mark, or a file such as a PDF."""
@@ -121,7 +164,7 @@ class Library:
         key, stamp = str(path), (stat.st_mtime_ns, stat.st_size)
         if self._texts.get(key, (None,))[0] != stamp:
             data = path.read_bytes()
-            text = data.decode("utf-8-sig", "replace").replace("\r\n", "\n").replace("\r", "\n")
+            text = read_text(data).replace("\r\n", "\n").replace("\r", "\n")
             self._texts[key] = (stamp, text, version_of(data))
         return self._texts[key][1:]
 
@@ -189,7 +232,7 @@ class Library:
             original = self.original(mark, missing_ok=True)
             return {**self.summary(path), "text": text, "version": version,
                     "notes": [r["message"] for r in meta.get("reviews", [])], "corrected": bool(meta.get("corrected")),
-                    "original": original.name if original else None, "originalName": meta.get("originalName")}
+                    "backups": self.backups(mark), "original": original.name if original else None, "originalName": meta.get("originalName")}
 
     def original(self, mark, missing_ok=False):
         path = self.file(mark)
@@ -216,7 +259,21 @@ class Library:
                     if self._meta(path).get("sha256") == digest:
                         return self.id(path)
 
-    def search(self, query, limit=50):
+    def documents(self):
+        """The files that are not Marks, or None if the Library is away."""
+        if not self.present:
+            return None
+        return [f for _, files in self._walk_all() for f in files if f.suffix.lower() != ".md"]
+
+    def _words(self, path):
+        text, version = self._text(path)
+        if self._plain.get(str(path), (None,))[0] != version:
+            self._plain[str(path)] = (version, searchable(text))
+        return self._plain[str(path)][1]
+
+    def search(self, query, limit=50, text_of=lambda path: ""):
+        """Documents that hold all words of `query`. `text_of` gives the text of
+        files that are not Markdown, or None if it is not known yet."""
         words = query.casefold().split()
         if not words:
             return []
@@ -224,12 +281,9 @@ class Library:
         with self.lock:
             for _, files in self._walk_all():
                 for path in files:
-                    if path.suffix.lower() != ".md":
-                        if all(w in path.stem.casefold() for w in words):
-                            found.append((900, {**self.file_summary(path), "hits": 0, "snippet": ""}))
-                        continue
+                    mark = path.suffix.lower() == ".md"
                     try:
-                        text = plain_markdown(self._text(path)[0])
+                        text = self._words(path) if mark else text_of(path) or ""
                     except OSError:
                         continue
                     low, name = text.casefold(), path.stem.casefold()
@@ -241,7 +295,7 @@ class Library:
                     at = low.find(phrase)
                     if at < 0:
                         at = min((i for i in (low.find(w) for w in words) if i >= 0), default=0)
-                    found.append((score, {**self.summary(path), "hits": hits, "snippet": snippet(text, at)}))
+                    found.append((score, {**(self.summary(path) if mark else self.file_summary(path)), "hits": hits, "snippet": snippet(text, at)}))
         found.sort(key=lambda f: (-f[0], f[1]["name"].lower()))
         return [f[1] for f in found[:limit]]
 
@@ -264,14 +318,28 @@ class Library:
         for name, data in images.items():
             write_file(assets / name, data)
         if original:
-            write_file(assets / f"original{original.suffix.lower()}", original.read_bytes())
-        write_file(path, markdown.replace(f"({ASSETS}/", f"({quote(assets.name)}/").encode("utf-8", "replace"))
+            kept = assets / f"original{original.suffix.lower()}"
+            write_file(kept, original.read_bytes())
+            beside = original.with_name(original.name + ".pictures")      # of a Markdown file
+            if beside.is_dir():
+                shutil.copytree(beside, kept.with_name(kept.name + ".pictures"), dirs_exist_ok=True)
+        write_file(path, relink(markdown, ASSETS, quote(assets.name)).encode("utf-8", "replace"))
 
     def replace(self, mark, markdown, images, reviews):
-        """Store a repeated Conversion. The text it replaces is kept as a backup."""
+        """Store a repeated Conversion. The text it replaces is kept as a backup,
+        and its pictures stay: a new picture never takes the name of another one."""
         with self.lock:
             path = self.file(mark)
             self._backup(path)
+            names, kept = {}, {}
+            for name, data in images.items():
+                free, n = name, 1
+                while (self.assets(path) / free).exists() and (self.assets(path) / free).read_bytes() != data:
+                    n += 1
+                    free = f"{Path(name).stem}-{n}{Path(name).suffix}"
+                names[name], kept[free] = free, data
+            markdown = re.sub(re.escape(ASSETS) + r"/([\w.-]+)", lambda m: f"{ASSETS}/{names.get(m[1], m[1])}", markdown)
+            images = kept
             self._store(path, markdown, images)
             meta = self._meta(path)
             meta.update(reviews=numbered(reviews), corrected=False)
@@ -288,6 +356,27 @@ class Library:
             target = assets / f"backup {stamp} ({n}).md"
         write_file(target, path.read_bytes())
 
+    def backups(self, mark):
+        """The earlier versions of a Mark, newest first."""
+        found = []
+        for file in self.assets(self.file(mark)).glob("backup *.md"):
+            try:
+                found.append({"name": file.name, "time": file.stat().st_mtime, "words": len(plain_markdown(read_text(file.read_bytes())).split())})
+            except OSError:
+                continue
+        return sorted(found, key=lambda b: -b["time"])
+
+    def restore(self, mark, name):
+        """Bring an earlier version back. The present text becomes a backup itself."""
+        with self.lock:
+            path = self.file(mark)
+            if name not in [b["name"] for b in self.backups(mark)]:
+                raise LibraryError("That version no longer exists.")
+            data = (self.assets(path) / name).read_bytes()
+            self._backup(path)
+            write_file(path, data)
+            self._save_meta(path, {**self._meta(path), "corrected": True})
+
     def correct(self, mark, text, version):
         """Save a Correction, unless the file changed since it was opened."""
         with self.lock:
@@ -295,6 +384,8 @@ class Library:
             if self._text(path)[1] != version:
                 raise Conflict("This document was changed outside Marks after you opened it.")
             data = text.replace("\r\n", "\n").encode("utf-8", "replace")
+            if not is_utf8(path.read_bytes()):    # saved as UTF-8 from now on; the file as it was is kept
+                self._backup(path)
             write_file(path, data)
             meta = self._meta(path)
             if meta and not meta.get("corrected"):
@@ -362,7 +453,6 @@ class Library:
                 stem = self._free(parent, stem)
             target = parent / f"{stem}.md"
             old, new = self.assets(path), self.assets(target)
-            text = path.read_bytes()
             try:
                 if old.is_dir():
                     old.rename(new)
@@ -372,9 +462,11 @@ class Library:
                     new.rename(old)
                 raise LibraryError("The document could not be moved. Another program may be using it.") from e
             if old.name != new.name:
-                changed = text.replace(f"({quote(old.name)}/".encode(), f"({quote(new.name)}/".encode())
-                if changed != text:
-                    write_file(target, changed)
+                for file in (target, *new.glob("backup *.md")):
+                    data = file.read_bytes()
+                    changed = relink(data.decode("latin-1"), quote(old.name), quote(new.name)).encode("latin-1")
+                    if changed != data:
+                        write_file(file, changed)
             return self.id(target)
 
     def create_folder(self, parent, name):
@@ -399,6 +491,25 @@ class Library:
                 raise LibraryError("The folder could not be renamed. Another program may be using it.") from e
             return self.id(target)
 
+    def move_folder(self, folder, parent):
+        """Put a folder into another one, or at the top (parent "")."""
+        with self.lock:
+            path, into = self.folder(folder), self.folder(parent)
+            if path == self.root:
+                raise LibraryError("The Library folder itself cannot be moved here.")
+            if into == path or path in into.parents:
+                raise LibraryError("A folder cannot be moved into itself.")
+            target = into / path.name
+            if into == path.parent:
+                return self.id(path)
+            if target.exists():
+                raise LibraryError("A folder with this name already exists there.")
+            try:
+                path.rename(target)
+            except OSError as e:
+                raise LibraryError("The folder could not be moved. Another program may be using it.") from e
+            return self.id(target)
+
     def delete(self, mark):
         """Move a document to the Recycle Bin."""
         with self.lock:
@@ -418,6 +529,11 @@ class Library:
             send2trash([str(p) for p in paths])
         except OSError as e:
             raise LibraryError("It could not be moved to the Recycle Bin. Another program may be using it.") from e
+
+
+def relink(text, old, new):
+    """Let pictures in the folder `old` point to the folder `new`."""
+    return text.replace(f"({old}/", f"({new}/").replace(f'src="{old}/', f'src="{new}/')
 
 
 def numbered(reviews):

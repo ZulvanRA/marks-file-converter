@@ -1,5 +1,5 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowDown, ArrowUp, ClipboardCopy, Ellipsis, PanelRight, Search, Share, Star, X } from 'lucide-react'
+import { ClipboardCopy, Ellipsis, PanelRight, Search, Share, Star } from 'lucide-react'
 import { Badge } from '@/components/ui/badge-clean'
 import { Button } from '@/components/ui/button-clean'
 import { AlertDialog } from '@/components/ui/dialog-clean'
@@ -9,11 +9,11 @@ import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/componen
 import { SegmentedControl } from '@/components/ui/segmented-control-clean'
 import { Tooltip } from '@/components/ui/tooltip-clean'
 import { useActions } from './actions'
-import { ApiError, errorText, folderUrl, get, plural, post, type Mark } from './api'
-import { findRanges } from './find'
+import { ApiError, errorText, folderUrl, get, plural, post, tellUnsaved, type Mark } from './api'
+import { FindBar, useQuery, useTextFind } from './FindBar'
 import { Markdown } from './Markdown'
 import { Mascot } from './Mascot'
-import { Original, TextSizeMenu } from './Viewer'
+import { Original, TextSizeMenu, useTargets } from './Viewer'
 import { WaitingReader } from './Waiting'
 import { useToast } from './Toasts'
 
@@ -32,23 +32,31 @@ export function Reader({ id, find }: { id: string; find?: string }) {
   const [panel, setPanel] = useState(() => innerWidth > 1120)
   const [headings, setHeadings] = useState<Heading[]>([])
   const [near, setNear] = useState(0)
-  const [query, setQuery] = useState<string | null>(null)
-  const [hits, setHits] = useState<{ ranges: Range[]; at: number; hidden: number }>({ ranges: [], at: 0, hidden: 0 })
+  const words = useQuery(find)
+  const targets = useTargets()
   const [drawn, setDrawn] = useState(0)
   const [leaving, setLeaving] = useState<(() => void) | null>(null)
   const [saving, setSaving] = useState(false)
   const article = useRef<HTMLDivElement>(null)
   const original = useRef<HTMLDivElement>(null)
-  const field = useRef<HTMLInputElement>(null)
   const active = useRef<'text' | 'original'>('text')
   const side = panel && mode !== 'edit'
   const dirty = mode === 'edit' && !!mark && draft !== mark.text
   const summary = state.marks.find((m) => m.id === id)
 
+  const held = useRef({ mode, draft, mark })
+  held.current = { mode, draft, mark }
+
   // ---- opening. The file may also change on disk or by a new conversion.
   const load = useCallback(async () => {
     try {
       const next = await get<Mark>('/api/mark', { id })
+      const { mode, draft, mark } = held.current
+      if (mode === 'edit' && mark) {
+        // Typed text stays with the version it was made from. Saving then tells about the newer one.
+        if (draft !== mark.text) return mark
+        setDraft(next.text)
+      }
       setMark(next)
       setProblem('')
       return next
@@ -56,18 +64,22 @@ export function Reader({ id, find }: { id: string; find?: string }) {
   }, [id])
   useEffect(() => {
     let live = true
-    setMark(null); setMode('read'); setHeadings([]); setQuery(find ?? null)
+    setMark(null); setMode('read'); setHeadings([])
     void load().then((m) => {
       if (!live || !m) return
       void post('/api/mark/opened', { id }).then(refresh).catch(() => {})
     })
     return () => { live = false }
   }, [id, load]) // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (find) setQuery(find) }, [find])
   const stamp = summary?.modified
-  useEffect(() => { if (stamp && !dirty) void load() }, [stamp]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (stamp && !dirty) void load() }, [stamp, dirty]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- unsaved text
+  useEffect(() => {
+    if (!dirty) return
+    tellUnsaved(true)
+    return () => tellUnsaved(false)
+  }, [dirty])
   useEffect(() => {
     guard.current = (next) => {
       if (!dirty) return false
@@ -105,35 +117,7 @@ export function Reader({ id, find }: { id: string; find?: string }) {
     setHeadings(found.map((el) => ({ level: Number(el.tagName[1]), text: el.textContent ?? '', el })).filter((h) => h.text.trim()))
     setDrawn((n) => n + 1)
   }, [])
-  const search = useDeferredValue(query)
-  useEffect(() => {
-    if (!('highlights' in CSS)) return
-    CSS.highlights.delete('find'); CSS.highlights.delete('find-now')
-    const ranges = search && article.current ? findRanges(article.current, search) : []
-    if (ranges.length) CSS.highlights.set('find', new Highlight(...ranges))
-    let hidden = 0
-    if (search) article.current?.querySelectorAll<HTMLElement>('.md-more[data-hidden]').forEach((el) => { hidden += Number(el.dataset.hidden) })
-    setHits((h) => ({ ranges, hidden, at: Math.min(h.at, Math.max(ranges.length - 1, 0)) }))
-  }, [search, drawn, mode, mark?.version])
-  useEffect(() => { setHits((h) => ({ ...h, at: 0 })) }, [search])
-  useEffect(() => {
-    const range = hits.ranges[hits.at]
-    if (!range || !('highlights' in CSS)) return
-    CSS.highlights.set('find-now', new Highlight(range))
-    const box = range.getBoundingClientRect(), pane = article.current?.getBoundingClientRect()
-    if (pane && (box.top < pane.top + 60 || box.bottom > pane.bottom - 60)) {
-      active.current = 'text'
-      article.current?.scrollBy({ top: box.top - pane.top - pane.height / 3 })
-    }
-  }, [hits])
-  const step = (by: number) => {
-    const more = by > 0 && hits.at >= hits.ranges.length - 1 && article.current?.querySelector<HTMLElement>('[data-next-match]')
-    if (more) {
-      if (hits.ranges.length) setHits({ ...hits, at: hits.at + 1 })      // it exists once the rows are drawn
-      more.click()
-    } else if (hits.ranges.length) setHits({ ...hits, at: (hits.at + by + hits.ranges.length) % hits.ranges.length })
-  }
-  const openFind = () => { setQuery((q) => q ?? ''); requestAnimationFrame(() => { field.current?.focus(); field.current?.select() }) }
+  const finder = useTextFind(words, article, `${drawn} ${mode} ${mark?.version}`, () => { active.current = 'text' })
 
   // ---- the text and the original follow each other by page
   const pageAt = (pane: HTMLElement) => {
@@ -189,10 +173,10 @@ export function Reader({ id, find }: { id: string; find?: string }) {
   keys.current = (e) => {
     if (document.querySelector('dialog[open]')) return
     const key = e.key.toLowerCase()
-    if (e.ctrlKey && key === 'f') { e.preventDefault(); if (mode !== 'edit') openFind() }
+    if (e.ctrlKey && key === 'f') { e.preventDefault(); if (mode !== 'edit') words.open() }
     if (e.ctrlKey && key === 's') { e.preventDefault(); void save() }
     if (e.ctrlKey && key === 'e') { e.preventDefault(); change(mode === 'edit' ? 'read' : 'edit') }
-    if (key === 'escape' && query !== null) setQuery(null)
+    if (key === 'escape') words.setQuery(null)
   }
   useEffect(() => {
     const listen = (e: KeyboardEvent) => keys.current(e)
@@ -206,7 +190,7 @@ export function Reader({ id, find }: { id: string; find?: string }) {
   const text = (value: string) => (
     <div className="article" ref={article} data-size={state.settings.textSize} onScroll={onScroll('text')} tabIndex={0} role="region" aria-label="Document"
       onPointerEnter={() => { active.current = 'text' }} onFocus={() => { active.current = 'text' }}>
-      <Markdown key={`${id}${mode === 'edit'}`} text={value} base={base} onDrawn={onDrawn} find={search ?? ''} />
+      <Markdown key={`${id}${mode === 'edit'}`} text={value} base={base} onDrawn={onDrawn} find={words.search ?? ''} />
     </div>
   )
   const paper = (
@@ -229,16 +213,18 @@ export function Reader({ id, find }: { id: string; find?: string }) {
             <Button variant="secondary" onClick={() => change('read')}>{dirty ? 'Cancel' : 'Close'}</Button>
             <Button onClick={save} loading={saving} disabled={!dirty}>Save</Button>
           </> : <>
-            <Tooltip content="Find in document" shortcut="Ctrl F"><IconButton label="Find in document" icon={<Search size={16} />} onClick={openFind} /></Tooltip>
+            <Tooltip content="Find in document" shortcut="Ctrl F"><IconButton label="Find in document" icon={<Search size={16} />} onClick={words.open} /></Tooltip>
             <IconButton label={summary?.favorite ? 'Remove from favorites' : 'Add to favorites'} pressed={!!summary?.favorite} className={summary?.favorite ? 'is-favorite' : ''}
               icon={<Star size={16} fill={summary?.favorite ? 'currentColor' : 'none'} />} onClick={() => summary && favorite(summary)} />
             <DropdownMenu align="end" aria-label="Export" trigger={({ triggerProps }) => <IconButton label="Export" icon={<Share size={16} />} {...triggerProps} />}
               items={[{ label: 'Export as web page', onSelect: () => void save_as('html') }, { label: 'Export as PDF', onSelect: () => void save_as('pdf') }]} />
             <DropdownMenu align="end" aria-label="More actions" trigger={({ triggerProps }) => <IconButton label="More actions" icon={<Ellipsis size={16} />} {...triggerProps} />}
               items={[
-                { label: 'Rename', onSelect: () => ask({ kind: 'rename', mark }) },
+                ...targets('', id, 'md'),
+                { label: 'Rename', divider: true, onSelect: () => ask({ kind: 'rename', mark }) },
                 { label: 'Move to folder', onSelect: () => ask({ kind: 'move', mark }) },
                 { label: 'Convert again', disabled: !mark.original, onSelect: () => ask({ kind: 'again', mark }) },
+                { label: 'Earlier versions', disabled: !mark.backups.length, onSelect: () => ask({ kind: 'versions', mark }) },
                 { label: 'Open original', disabled: !mark.original, divider: true, onSelect: () => void post('/api/open', { what: 'original', id }).catch((e) => toast(errorText(e), 'danger')) },
                 { label: 'Show in File Explorer', onSelect: () => void post('/api/open', { what: 'folder', path: id }).catch((e) => toast(errorText(e), 'danger')) },
                 { label: 'Delete', danger: true, divider: true, onSelect: () => ask({ kind: 'delete', mark }) },
@@ -248,17 +234,7 @@ export function Reader({ id, find }: { id: string; find?: string }) {
           </>}
         </div>
       </header>
-      {query !== null && mode !== 'edit' && (
-        <div className="find" role="search" data-side={side || undefined}>
-          <Search size={15} aria-hidden />
-          <input ref={field} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find in document" aria-label="Find in document" spellCheck={false}
-            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); step(e.shiftKey ? -1 : 1) } }} />
-          <span aria-live="polite">{query.trim() ? (hits.ranges.length + hits.hidden ? `${hits.ranges.length ? hits.at + 1 : 0} of ${(hits.ranges.length + hits.hidden).toLocaleString('en')}` : 'No matches') : ''}</span>
-          <IconButton size="sm" label="Previous match" icon={<ArrowUp size={15} />} onClick={() => step(-1)} />
-          <IconButton size="sm" label="Next match" icon={<ArrowDown size={15} />} onClick={() => step(1)} />
-          <IconButton size="sm" label="Close find" icon={<X size={15} />} onClick={() => setQuery(null)} />
-        </div>
-      )}
+      {mode !== 'edit' && <FindBar words={words} finder={finder} side={side} />}
       <div className="reader-body">
         {mode === 'read' ? text(mark.text) : (
           <ResizablePanelGroup key={mode} className="split">

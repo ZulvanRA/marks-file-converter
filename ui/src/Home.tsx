@@ -38,9 +38,7 @@ export function Home({ dragging, pickFolder, picture, setPicture, choosePicture,
   const { found, problem } = useScanned(picture)
   const target = state.settings.target
   const busy = state.conversions.some(isActive)
-  const recent = state.recent.map((id) => state.marks.find((m) => m.id === id)).filter((m) => !!m)
-  const newest = state.marks.filter((m) => !recent.includes(m)).sort((a, b) => b.modified - a.modified)
-  const shown = [...recent, ...newest].slice(0, 8)
+  const shown = state.recent.slice(0, 8).flatMap((id) => state.marks.filter((m) => m.id === id))
   if (scanning && picture && found) return <Reading key={picture.id} found={found} choose={choosePicture} close={() => setPicture(null)} />
   if (scanning && picture && !problem) return <ReadingWait />
   const wrong = failed && failed.id === bulky?.id ? failed.problem : ''

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ActionsContext, folderName, viewOf, type Actions, type Ask, type View } from './actions'
-import { droppedFiles, errorText, get, isActive, plural, post, TARGET_NAMES, upload, type AppState, type Conversion, type MarkSummary, type Target } from './api'
+import { Button } from '@/components/ui/button-clean'
+import { ActionsContext, folderName, useActions, viewOf, type Actions, type Ask, type View } from './actions'
+import { droppedFiles, errorText, get, isActive, isHidden, linkPictures, plural, post, TARGET_NAMES, upload, type AppState, type Conversion, type MarkSummary, type Target } from './api'
 import { canCompress, COMPRESSIBLE } from './Compress'
 import { Dialogs } from './Dialogs'
 import { Home, iconType } from './Home'
@@ -21,6 +22,23 @@ import { WaitingApp } from './Waiting'
 /** What the window knows before the first answer of the server. */
 const start = new URLSearchParams(location.search)
 if (start.has('dark') ? start.get('dark') === '1' : matchMedia('(prefers-color-scheme: dark)').matches) document.documentElement.classList.add('dark')
+
+/** The Library is on a drive that is not connected, or its folder was moved. */
+function Missing() {
+  const { state, refresh, go } = useActions()
+  const toast = useToast()
+  const choose = async () => {
+    try {
+      const { changed } = await post<{ changed: boolean }>('/api/library/choose')
+      if (changed) { go({ name: 'home' }); await refresh() }
+    } catch (e) { toast(errorText(e), 'danger') }
+  }
+  return (
+    <div className="nothing"><Mascot size={112} mood="sad" /><h2>Your Library folder cannot be found</h2>
+      <p>Connect the drive it is on, then try again. If you moved the folder, choose where it is now.</p><code>{state.settings.library}</code>
+      <div className="nothing-tools"><Button onClick={() => void refresh()}>Try again</Button><Button variant="secondary" onClick={choose}>Choose a folder</Button></div></div>
+  )
+}
 
 export default function App() {
   return <Toasts><Marks /></Toasts>
@@ -116,8 +134,8 @@ function Marks() {
     if (!state || !list.length) return
     const into = draft ? 'pdf' : state.settings.target
     const types = into === 'pdf' ? [...state.targets.pdf, '.pdf'] : state.targets[into]
-    const hidden = (f: File) => f.name.startsWith('~$') || f.name.startsWith('.') || /^(thumbs\.db|desktop\.ini)$/i.test(f.name)
-    const wanted = list.filter((f) => !hidden(f))
+    const wanted = list.filter((f) => !isHidden(f))
+    await linkPictures(wanted)
     const known = wanted.length > 1 || into === 'pdf' ? wanted.filter((f) => types.some((t) => f.name.toLowerCase().endsWith(t))) : wanted
     const skipped = wanted.length - known.length
     if (skipped && !(into === 'pdf' && (draft || known.length))) toast(`${plural(wanted.length - known.length, 'file')} skipped because Marks cannot turn that type into ${TARGET_NAMES[into]}`, 'danger')
@@ -224,11 +242,11 @@ function Marks() {
       <div className="app" data-wide={state.settings.sidebar || undefined}>
         <Sidebar />
         <main>
-          {view.name === 'home' || view.name === 'scan' || view.name === 'compress' ? <Home dragging={dragging} pickFolder={() => folder.current?.click()}
+          {state.settings.missing ? <Missing /> : view.name === 'home' || view.name === 'scan' || view.name === 'compress' ? <Home dragging={dragging} pickFolder={() => folder.current?.click()}
               picture={picture} setPicture={setPicture} choosePicture={() => pictures.current?.click()}
               bulky={bulky} setBulky={setBulky} chooseBulky={() => heavy.current?.click()} />
             : view.name === 'mark' ? <Reader key={view.id} id={view.id} find={view.find} />
-            : view.name === 'file' ? <FileView key={view.root + view.path} root={view.root} path={view.path} />
+            : view.name === 'file' ? <FileView key={view.root + view.path} root={view.root} path={view.path} find={view.find} />
             : view.name === 'outside' ? <OutsidePage root={view.root} path={view.path} /> : <ListPage />}
         </main>
       </div>

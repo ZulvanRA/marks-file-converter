@@ -10,7 +10,8 @@ type Item = { key: string; icon: React.ReactNode; label: string; note?: string; 
 export function Palette({ close }: { close: () => void }) {
   const { state, go, pick, ask, viewFolder } = useActions()
   const [query, setQuery] = useState('')
-  const [found, setFound] = useState<{ query: string; marks: MarkSummary[] }>({ query: '', marks: [] })
+  const [found, setFound] = useState<{ query: string; marks: MarkSummary[]; unread: number }>({ query: '', marks: [], unread: 0 })
+  const [turn, setTurn] = useState(0)
   const [at, setAt] = useState(0)
   const dialog = useRef<HTMLDialogElement>(null)
   const list = useRef<HTMLUListElement>(null)
@@ -18,13 +19,19 @@ export function Palette({ close }: { close: () => void }) {
 
   useEffect(() => { dialog.current?.showModal() }, [])
   useEffect(() => {
-    if (!q) return setFound({ query: '', marks: [] })
-    let live = true
+    if (!q) return setFound({ query: '', marks: [], unread: 0 })
+    let live = true, again: ReturnType<typeof setTimeout>
     const timer = setTimeout(() => {
-      get<MarkSummary[]>('/api/search', { q }).then((marks) => { if (live) { setFound({ query: q, marks }); setAt(0) } }).catch(() => {})
-    }, 120)
-    return () => { live = false; clearTimeout(timer) }
-  }, [q])
+      get<{ marks: MarkSummary[]; unread: number }>('/api/search', { q }).then((d) => {
+        if (!live) return
+        setFound({ query: q, ...d })
+        if (!turn) setAt(0)
+        if (d.unread) again = setTimeout(() => setTurn((n) => n + 1), 1500)      // more is being read
+      }).catch(() => {})
+    }, turn ? 0 : 120)
+    return () => { live = false; clearTimeout(timer); clearTimeout(again) }
+  }, [q, turn])
+  useEffect(() => setTurn(0), [q])
 
   const items = useMemo<Item[]>(() => {
     const open = (view: View) => () => { close(); go(view) }
@@ -70,7 +77,8 @@ export function Palette({ close }: { close: () => void }) {
             </li>))}
         </ul>
         {q && !items.length && found.query === q && (
-          <div className="palette-none"><Mascot size={72} mood="sad" /><p>No document contains "{q}".</p></div>)}
+          <div className="palette-none"><Mascot size={72} mood={found.unread ? 'working' : 'sad'} /><p>{found.unread ? 'Nothing found yet.' : `No document contains "${q}".`}</p></div>)}
+        {q && found.unread > 0 && <p className="palette-more" role="status">Still reading {plural(found.unread, 'document')}. More results may appear.</p>}
       </div>
     </dialog>
   )

@@ -975,6 +975,74 @@ def convert_text(path, doc):
     return decode(path.read_bytes(), doc)
 
 
+MISSING = "Some pictures are not stored with this document, so they are left out."
+# A fenced code block, a Markdown picture, or an <img> tag.
+_PICTURE = re.compile(r"""^(?P<fence>`{3,}|~{3,}).*?(?:^(?P=fence)[^\n]*$|\Z)
+    |(?P<md>!\[(?:[^\[\]]|\[[^\]]*\])*\]\(\s*)(?:<(?P<wide>[^<>\n]+)>|(?P<plain>(?:[^\s()<>]|\([^\s()]*\))+))
+    |(?P<img><img\b[^>]*?\bsrc\s*=\s*)(?P<quote>["'])(?P<src>.*?)(?P=quote)""", re.M | re.S | re.I | re.X)
+_LOCAL = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg", ".tif", ".tiff")
+
+
+def local_picture(link):
+    """The path in a link to a picture next to the document, or None."""
+    name = unquote(html_lib.unescape(link).split("#")[0].split("?")[0])
+    if re.match(r"[a-z][a-z0-9+.-]*:|[/\\]", name, re.I) or not name.lower().endswith(_LOCAL):
+        return None                                # from the web, or an absolute path
+    return name
+
+
+def pictures_beside(path):
+    """(link, content) of the pictures that a Markdown file shows from its own folder."""
+    path, found = Path(path), {}
+    stored = path.with_name(path.name + ".pictures")
+    if (stored / "index.json").is_file():
+        return [(link, (stored / name).read_bytes()) for link, name in json.loads((stored / "index.json").read_text("utf-8")).items()]
+    for m in _PICTURE.finditer(decode(path.read_bytes(), Document())):
+        link = m["wide"] or m["plain"] or m["src"]
+        name = link and local_picture(link)
+        if name and link not in found:
+            try:
+                found[link] = (path.parent / name).read_bytes()
+            except (OSError, ValueError):
+                continue
+    return list(found.items())
+
+
+def store_pictures(path, pictures):
+    """Keep pictures with a copy of a Markdown file, where `pictures_beside` finds them."""
+    if not pictures:
+        return
+    folder, index = Path(path).with_name(Path(path).name + ".pictures"), {}
+    folder.mkdir(exist_ok=True)
+    for n, (link, data) in enumerate(pictures, 1):
+        name = local_picture(link)
+        if name:
+            index[link] = f"{n}{Path(name).suffix.lower()}"
+            (folder / index[link]).write_bytes(data)
+    (folder / "index.json").write_text(json.dumps(index, ensure_ascii=False), "utf-8")
+
+
+def convert_markdown(path, doc):
+    beside = dict(pictures_beside(path))
+
+    def place(m):
+        link = m["wide"] or m["plain"] or m["src"]
+        if not link:
+            return m[0]
+        if link.lower().startswith("data:"):
+            new = doc.add_data_uri(link)
+        elif link in beside:
+            new = doc.add_image(beside[link], Path(local_picture(link)).suffix[1:])
+        else:
+            new = None
+            if local_picture(link):
+                doc.warn(MISSING)
+        if not new:
+            return m[0]
+        return m["md"] + new if m["md"] else f'{m["img"]}"{new}"'
+    return _PICTURE.sub(place, decode(path.read_bytes(), doc))
+
+
 def convert_code(path, doc):
     language = {".yml": "yaml"}.get(path.suffix.lower(), path.suffix.lower()[1:])
     return fence(decode(path.read_bytes(), doc), language)
@@ -1029,8 +1097,8 @@ CONVERTERS = {
     ".xlsx": convert_xlsx, ".xlsm": convert_xlsx, ".xls": convert_xls,
     ".csv": convert_csv, ".tsv": convert_csv,
     ".html": convert_html, ".htm": convert_html, ".xhtml": convert_html, ".epub": convert_epub,
-    ".ipynb": convert_ipynb, ".txt": convert_text, ".log": convert_text, ".md": convert_text,
-    ".markdown": convert_text,
+    ".ipynb": convert_ipynb, ".txt": convert_text, ".log": convert_text, ".md": convert_markdown,
+    ".markdown": convert_markdown,
     **dict.fromkeys((".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff"), convert_image),
     ".json": convert_code, ".xml": convert_code, ".yaml": convert_code, ".yml": convert_code,
 }

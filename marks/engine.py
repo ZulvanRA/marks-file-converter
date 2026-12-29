@@ -16,7 +16,7 @@ class Stopped(Exception):
 
 def worker(connection):
     """Runs in the second process."""
-    from . import compress, converter, scan, targets
+    from . import compress, converter, index, scan, targets
     while True:
         try:
             path, target, out = connection.recv()
@@ -31,6 +31,8 @@ def worker(connection):
                 connection.send(("done", scan.scan(path, say)))
             elif target == "compress":
                 connection.send(("done", compress.compress(path[0], path[1], out, say)))
+            elif target == "text":
+                connection.send(("done", index.plain_text(path)))
             elif target == "markdown":
                 doc = converter.convert(path, ASSETS, say)
                 connection.send(("done", (doc.markdown, doc.images, doc.reviews)))
@@ -41,12 +43,17 @@ def worker(connection):
             connection.send(("failed", str(e)))
         except MemoryError:
             connection.send(("failed", "There is not enough memory to read this file."))
+        except Exception as e:
+            if target != "text":                 # a crash that the user should hear about
+                raise
+            connection.send(("failed", str(e)))
 
 
 class Engine:
     def __init__(self):
         self.lock = threading.Lock()
         self.process = self.pipe = self.helper = self.timer = None
+        self.closed = False
 
     def run(self, path, target, out=None, progress=lambda text: None, stopping=lambda: False):
         """The result of the worker. For the target "combine", `path` is a list of
@@ -62,10 +69,12 @@ class Engine:
                 self.timer.start()
 
     def _run(self, job, progress, stopping):
+        if self.closed:
+            raise Stopped
         self._start()
         self.pipe.send(job)
         while True:
-            if stopping():
+            if self.closed or stopping():
                 self._stop()
                 raise Stopped
             try:
@@ -114,4 +123,12 @@ class Engine:
             finally:
                 self.lock.release()
 
-    close = _stop
+    def close(self):
+        """End for good. A job that runs notices it and stops first, so that only one thread ends the process."""
+        self.closed = True
+        free = self.lock.acquire(timeout=10)
+        try:
+            self._stop()
+        finally:
+            if free:
+                self.lock.release()

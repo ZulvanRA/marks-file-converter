@@ -119,6 +119,7 @@ main { min-width: 0; min-height: 0; margin: 6px 6px 6px 0; overflow: hidden; bor
 .folder-shape { flex: none; width: 24px; height: 18px; border-radius: 3px 5px 5px 5px; background: var(--aui-border-strong); box-shadow: 0 -3px 0 var(--aui-border-strong); clip-path: polygon(0 -4px, 45% -4px, 55% 0, 100% 0, 100% 100%, 0 100%); }
 .nothing { display: grid; justify-items: center; align-content: center; gap: 8px; min-height: 60vh; padding: 24px; text-align: center; }
 .nothing h2 { margin: 12px 0 0; font-size: 20px; font-weight: 700; }
+.nothing > code { max-width: 100%; margin-bottom: 14px; overflow-wrap: anywhere; font-size: 13px; color: var(--aui-muted); } .nothing-tools { display: flex; gap: 8px; }
 .nothing p { max-width: 44ch; margin-bottom: 8px; color: var(--aui-muted); }
 
 /* ---- reader */
@@ -151,6 +152,10 @@ main { min-width: 0; min-height: 0; margin: 6px 6px 6px 0; overflow: hidden; bor
 .original img { display: block; width: 100%; box-shadow: 0 1px 3px rgba(0, 0, 0, .16); }
 .original figcaption { position: absolute; right: 8px; bottom: 8px; padding: 1px 8px; border-radius: 99px; background: rgba(0, 0, 0, .66); color: #fff; font-size: 12px; }
 .original-wait { height: 70vh !important; }
+.page-sheet { position: relative; container-type: inline-size; }
+.page-text { position: absolute; inset: 0; overflow: hidden; color: transparent; }
+.page-text > div { position: absolute; white-space: pre; transform-origin: 0 0; cursor: text; user-select: text; } .page-text ::selection { background: rgba(0, 102, 255, .3); color: transparent; }
+.page-hit { position: absolute; border-radius: 2px; background: #ffd400; opacity: .42; } .page-hit[data-now] { background: #ff8a00; opacity: .6; }
 .original-none { display: grid; flex: 1; justify-items: center; align-content: center; gap: 14px; height: 100%; padding: 24px; text-align: center; color: var(--aui-muted); background: var(--aui-subtle); }
 .original-none p { max-width: 36ch; }
 .editor { flex: 1; width: 100%; padding: 28px 24px 80px; border: 0; outline: 0; resize: none; background: var(--page); color: var(--aui-ink); font: 13.5px/1.7 var(--aui-font-mono); tab-size: 2; }
@@ -219,6 +224,7 @@ main { min-width: 0; min-height: 0; margin: 6px 6px 6px 0; overflow: hidden; bor
 .palette li[aria-selected=true] { background: var(--chosen); } .palette li > svg { flex: none; width: 38px; color: var(--aui-muted); }
 .palette li > div { flex: 1; min-width: 0; } .palette li span, .palette small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .palette li span { font-weight: 600; }
 .palette small { color: var(--aui-muted); font-size: 13px; } .palette mark { background: none; color: var(--aui-info); font-weight: 700; } .palette em { flex: none; max-width: 30%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-style: normal; font-size: 13px; color: var(--aui-muted); }
+.palette-more { padding: 10px 16px; border-top: 1px solid var(--aui-border); font-size: 13px; color: var(--aui-muted); }
 .palette-none { display: grid; justify-items: center; gap: 10px; padding: 32px 24px 40px; color: var(--aui-muted); }
 .settings { display: grid; gap: 20px; }
 .setting { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; } .setting > span { font-weight: 600; }
@@ -232,7 +238,9 @@ body dialog .ui-tfc__box { background: var(--page); }
 /* The ring belongs to the box that people see, not to the bare text field inside it. */
 body .ui-tfc__box:focus-within:has(input:focus, textarea:focus), .find:has(input:focus) { outline: 2px solid var(--aui-focus); outline-offset: -1px; }
 body .ui-tfc[data-invalid] .ui-tfc__box:focus-within { outline-color: var(--ui-tfc-danger-edge-focus); }
-.move-name { margin-top: 14px; }
+.move-name { display: grid; gap: 14px; margin-top: 14px; }
+.versions { display: grid; gap: 2px; padding: 0; list-style: none; } .versions li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; } .versions li + li { border-top: 1px solid var(--aui-border); }
+.versions small { display: block; color: var(--aui-muted); }
 
 /* ---- files that wait to become a PDF */
 .stage { display: grid; gap: 12px; justify-items: start; }

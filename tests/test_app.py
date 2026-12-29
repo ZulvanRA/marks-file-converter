@@ -1,5 +1,6 @@
 import io
 import json
+import os
 import re
 import sys
 import time
@@ -109,6 +110,7 @@ class FakeWindow:
 @pytest.fixture
 def site(tmp_path):
     (tmp_path / "data").mkdir()
+    (tmp_path / "lib").mkdir()
     (tmp_path / "data" / "settings.json").write_text(json.dumps({"library": str(tmp_path / "lib")}))
     service = server.Service(tmp_path / "data", FakeWindow(tmp_path))
     address = server.serve(service)
@@ -185,7 +187,7 @@ def test_convert_from_upload_to_export(site, tmp_path):
 
     site("/api/mark/opened", {"id": "word.md"})
     site("/api/mark/move", {"id": "word.md", "name": "Annual"})
-    assert site("/api/state")[1]["recent"] == ["Annual.md"]
+    assert site("/api/state")[1]["recent"][0] == "Annual.md"
     site("/api/conversion/again", {"mark": "Annual.md"})
     assert site.wait()[-1]["mark"] == "Annual.md"
 
@@ -204,7 +206,8 @@ def test_stop_and_continue(site, tmp_path):
 
 
 @pytest.mark.parametrize("path,synced", [("C:/Users/x/OneDrive - School/Documents", True), ("C:/Users/x/Dropbox/a", True),
-                                         ("C:/Users/x/Marks", False)])
+                                         ("G:/My Drive/Marks", True), ("C:/Users/x/Box/a", True), ("C:/Users/x/MEGA", True),
+                                         ("C:/Users/x/Boxes/Megan", False), ("C:/Users/x/Marks", False)])
 def test_synced(path, synced):
     assert server.is_synced(Path(path)) == synced
 
@@ -227,7 +230,7 @@ def test_other_targets_land_in_the_library(site, tmp_path, monkeypatch):
     assert [m["id"] for m in site("/api/state")[1]["marks"] if m["favorite"]] == ["Site.pdf"]
     assert site("/api/view?path=Site.pdf")[1]["kind"] == "pages"
     assert "| Andi | 90 |" in site("/api/view?path=Out/dok.xlsx")[1]["text"].replace("  ", " ")
-    assert [f["id"] for f in site("/api/search?q=site")[1]] == ["Site.pdf"]
+    assert [f["id"] for f in site("/api/search?q=site")[1]["marks"]] == ["Site.pdf"]
 
 
 def test_view_a_folder_without_changing_it(site, tmp_path):
@@ -341,3 +344,146 @@ def test_window_kind(site):
     site("/api/window", {"do": "color", "dark": True})
     site("/api/window", {"do": "set"})
     assert done == [{"borderless": False}, {"borderless": False}, "minimize", {"dark": True}]
+
+
+# ---- nothing gets lost
+
+
+def test_old_encodings_keep_their_letters(library):
+    (library.root / "old.md").write_bytes("Résumé – café\n".encode("cp1252"))
+    info = library.read("old.md")
+    assert info["text"] == "Résumé – café\n"
+    library.correct("old.md", info["text"] + "x", info["version"])
+    assert (library.root / "old.md").read_text("utf-8") == "Résumé – café\nx"
+    kept = library.assets(library.root / "old.md") / library.backups("old.md")[0]["name"]
+    assert kept.read_bytes() == "Résumé – café\n".encode("cp1252")
+
+
+def test_an_earlier_version_comes_back_with_its_pictures(library):
+    mark = add(library)
+    text = library.read(mark)["text"]
+    library.replace(mark, "New\n\n![x](marks-assets/image-1.png)\n", {"image-1.png": b"other"}, [])
+    assert "image-1-2.png" in library.read(mark)["text"]
+    mark = library.move(mark, name="Moved")
+    library.restore(mark, library.read(mark)["backups"][0]["name"])
+    info = library.read(mark)
+    assert info["text"] == text.replace("Report_files", "Moved_files") and len(info["backups"]) == 2
+    assert library.asset("Moved_files/image-1.png").read_bytes() == b"png"
+    with pytest.raises(lib.LibraryError):
+        library.restore(mark, "../Moved.md")
+
+
+def test_a_missing_library_does_not_stop_marks(tmp_path):
+    (tmp_path / "settings.json").write_text(json.dumps({"library": str(tmp_path / "away"), "recent": ["a.md"]}))
+    service = server.Service(tmp_path, FakeWindow(tmp_path))
+    try:
+        base, token = server.serve(service).split("/?token=")
+        ask = lambda: json.loads(urllib.request.urlopen(urllib.request.Request(base + "/api/state", headers={"Cookie": f"marks={token}"})).read())
+        assert ask()["settings"]["missing"] and ask()["marks"] == [] and not (tmp_path / "away").exists()
+        (tmp_path / "away").mkdir()
+        (tmp_path / "away" / "a.md").write_text("x")
+        assert not ask()["settings"]["missing"] and ask()["recent"] == ["a.md"]
+    finally:
+        service.close()
+
+
+def test_waiting_files_follow_their_folder(site):
+    site("/api/folder/create", {"parent": "", "name": "Old"})
+    site("/api/folder/create", {"parent": "", "name": "Into"})
+    with site.service.conversions.engine.lock:                 # nothing is converted yet
+        site.upload("a.txt", b"alpha", folder="Old")
+        site.upload("b.txt", b"beta", folder="Into")
+        site("/api/folder/rename", {"id": "Old", "name": "New"})
+        assert site("/api/folder/move", {"id": "New", "parent": "Into"})[1] == {"id": "Into/New"}
+        assert site("/api/folder/move", {"id": "Into", "parent": "Into/New"})[0] == 400
+        (site.service.library.root / "Gone").mkdir()
+        site.upload("c.txt", b"gamma", folder="Gone")
+        (site.service.library.root / "Gone").rmdir()
+    done = {c["name"]: c for c in site.wait()}
+    assert [done[n]["mark"] for n in ("a.txt", "b.txt", "c.txt")] == ["Into/New/a.md", "Into/b.md", "c.md"]
+    assert "deleted" in done["c.txt"]["message"]
+
+
+def form(**fields):
+    """A multipart body. A value is text, or (name, content) for a file; lists repeat."""
+    out = b""
+    for key, values in fields.items():
+        for v in values if isinstance(values, list) else [values]:
+            name, content = v if isinstance(v, tuple) else (None, v.encode())
+            out += f'--B\r\nContent-Disposition: form-data; name="{key}"{f"; filename={chr(34)}{name}{chr(34)}" if name else ""}\r\n\r\n'.encode() + content + b"\r\n"
+    return {"data": out + b"--B--\r\n", "headers": {"Content-Type": "multipart/form-data; boundary=B"}}
+
+
+def test_pictures_of_a_markdown_file_come_along(site, tmp_path):
+    from PIL import Image
+    desk = tmp_path / "desk"
+    (desk / "img").mkdir(parents=True)
+    Image.new("RGB", (30, 20), "red").save(desk / "img" / "a b.png")
+    red = (desk / "img" / "a b.png").read_bytes()
+    text = '# T\n\n![one](<img/a b.png>) <img src="img/a%20b.png">\n\n```\n![no](img/a%20b.png)\n```\n\n![gone](x.png)\n'
+    (desk / "note.md").write_text(text)
+    root = site("/api/view/open", {})[1]["root"]
+    for target in ("markdown", "word"):
+        site("/api/convert", {"root": root, "path": "note.md", "target": target})
+    site("/api/add", **form(folder="", sub="Top/In side", target="markdown", links='{"0": ["img/a%20b.png"]}',
+                            file=("sent.md", b"![one](img/a%20b.png)"), picture=("a b.png", red)))
+    done = {(c["name"], c["target"]): c for c in site.wait()}
+    mark = site("/api/mark?id=note.md")[1]
+    assert mark["text"].count("note_files/image-1.png") == 2 and "![no](img/a%20b.png)" in mark["text"] and len(mark["notes"]) == 1
+    assert (site.service.library.root / "note_files/image-1.png").read_bytes() == red
+    import zipfile
+    media = [n for n in zipfile.ZipFile(site.service.library.root / "note.docx").namelist() if "media/" in n]
+    assert len(media) == 1 and "left out" in done["note.md", "word"]["message"]
+    assert done["sent.md", "markdown"]["mark"] == "Top/In side/sent.md"
+    site("/api/conversion/again", {"mark": "note.md"})
+    site.wait()
+    assert "note_files/image-1.png" in site("/api/mark?id=note.md")[1]["text"]
+
+
+# ---- finding
+
+
+def test_search_reads_other_documents(site, tmp_path):
+    made = samples.make_all(tmp_path)
+    root = site.service.library.root
+    import docx, openpyxl
+    d = docx.Document(); d.add_paragraph("Surat perjanjian sewa"); d.save(root / "w.docx")
+    b = openpyxl.Workbook(); b.active.append(["Anggaran", 1250000]); b.save(root / "x.xlsx")
+    (root / "p.pdf").write_bytes((made / "dok.pdf").read_bytes())
+    (root / "pic.md").write_text("![x](some-image.jpg) invoice of the total\n")
+    import pymupdf
+    with pymupdf.open(root / "p.pdf") as pdf:
+        word = max(pdf[0].get_text().split(), key=len)
+    end = time.time() + 30
+    while site("/api/search?q=sewa")[1]["unread"] and time.time() < end:
+        time.sleep(0.1)
+    names = lambda q: [m["name"] for m in site("/api/search?q=" + urllib.request.quote(q))[1]["marks"]]
+    assert names("perjanjian sewa") == ["w"] and names("anggaran 1250000") == ["x"] and "p" in names(word)
+    assert names("jpg") == [] and names("invoice total") == ["pic"]
+    shown = site("/api/view?root=&path=p.pdf")[1]
+    hits = site(f"/api/page-find?key={shown['key']}&q={urllib.request.quote(word)}")[1]
+    assert hits["text"] and hits["hits"][0]["page"] == 1 and all(0 <= v <= 1 for v in hits["hits"][0]["at"])
+    lines = site(f"/api/page-text?key={shown['key']}&n=1")[1]["lines"]
+    assert any(word in line[4] for line in lines)
+    assert not site(f"/api/page-find?key={shown['key']}&q=qqqq%20wwww&words=1")[1]["hits"]
+
+
+def test_recent_has_what_was_opened_or_added(site):
+    root = site.service.library.root
+    for n in range(3):
+        (root / f"old{n}.md").write_text("x")
+        os.utime(root / f"old{n}.md", (1000 + n, 1000 + n))
+    (root / "f.pdf").write_bytes(b"x")
+    os.utime(root / "f.pdf", (500, 500))
+    site("/api/mark/opened", {"id": "f.pdf"})
+    assert site("/api/state")[1]["recent"] == ["f.pdf", "old2.md", "old1.md", "old0.md"]
+    site.upload("new.txt", b"hello")
+    site.wait()
+    assert site("/api/state")[1]["recent"][:2] == ["new.md", "f.pdf"]
+
+
+def test_unsaved_text_is_known_to_the_window(site):
+    site("/api/unsaved", {"value": True})
+    assert site.service.unsaved
+    site("/", raw=True)
+    assert not site.service.unsaved

@@ -27,6 +27,21 @@ def test_numbers_are_only_changed_when_certain(text, found):
     assert targets.value(text) == found and type(targets.value(text)) is type(found)
 
 
+@pytest.mark.parametrize("text,found", [
+    ("1.250.000", 1250000), ("Rp 1.250.000", 1250000), ("Rp12.750", 12750), ("Rp 1.250.000,50", 1250000.5), ("Rp 5.000,-", 5000), ("-Rp 2.000", -2000),
+    ("1,250.75", 1250.75), ("1.250,75", 1250.75), ("$1,250", 1250), ("1,250,000", 1250000), ("Rp 12,750", "Rp 12,750"), ("$12.750", "$12.750"),
+    ("192.168.100.200", "192.168.100.200"), ("0.250.000", "0.250.000"), ("1.25.000", "1.25.000"), ("Rp -", "Rp -"), ("RP", "RP"), ("1.234.567.890.123.456", "1.234.567.890.123.456")])
+def test_amounts(text, found):
+    assert targets.value(text) == found and type(targets.value(text)) is type(found)
+
+
+def test_a_column_settles_what_a_number_means(tmp_path):
+    (tmp_path / "x.md").write_text("|A|B|C|\n|-|-|-|\n|12.750|12.750|12.750|\n|1.250.000|12.5|12|\n", "utf-8")
+    targets.make(tmp_path / "x.md", "excel", tmp_path / "o")
+    sheet = openpyxl.load_workbook(tmp_path / "o/result.xlsx").active
+    assert [c.value for c in sheet[2]] == [12750, 12.75, "12.750"] and sheet["A3"].number_format == "#,##0"
+
+
 def test_excel(tmp_path):
     (tmp_path / "x.csv").write_text("Code,Sum\n007,=1+1\n5,2.5\n", "utf-8")
     targets.make(tmp_path / "x.csv", "excel", tmp_path / "o")
@@ -89,3 +104,15 @@ def test_combine_names_the_file_that_fails(made, tmp_path):
     for bad in (made / "kunci.pdf", tmp_path / "bad.pdf"):
         with pytest.raises(ConvertError, match=f"^{bad.name}: "):
             targets.combine([(made / "dok.pdf", "dok.pdf"), (bad, bad.name)], tmp_path / "o")
+
+
+def test_combine_keeps_the_bookmarks(tmp_path):
+    with pymupdf.open() as d:
+        for _ in range(3):
+            d.new_page()
+        d.set_toc([[1, "Bab 1", 1], [2, "Bagian", 2], [1, "Bab 2", 3]])
+        d.save(tmp_path / "a.pdf")
+    targets.combine([(tmp_path / "a.pdf", "A.pdf"), (tmp_path / "a.pdf", "B.pdf")], tmp_path / "o")
+    with pymupdf.open(tmp_path / "o/result.pdf") as d:
+        assert d.get_toc() == [[1, "A", 1], [2, "Bab 1", 1], [3, "Bagian", 2], [2, "Bab 2", 3],
+                               [1, "B", 4], [2, "Bab 1", 4], [3, "Bagian", 5], [2, "Bab 2", 6]]

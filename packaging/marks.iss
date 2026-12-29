@@ -2,7 +2,7 @@
 [Setup]
 AppId={{6E0B5C1D-7A43-4C1B-9C38-2D1F6B7E5A90}
 AppName=Marks
-AppVersion=1.6.2
+AppVersion=1.7.0
 AppPublisher=Marks
 DefaultDirName={localappdata}\Programs\Marks
 DisableProgramGroupPage=yes
@@ -11,7 +11,7 @@ PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=..\dist
-OutputBaseFilename=Marks-Setup-1.6.2
+OutputBaseFilename=Marks-Setup-1.7.0
 SetupIconFile=..\marks\marks.ico
 UninstallDisplayIcon={app}\Marks.exe
 WizardStyle=modern

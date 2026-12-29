@@ -13,6 +13,8 @@ from docx.shared import Cm, Emu, Pt, RGBColor
 from docx.table import _Cell
 from docx.text.run import Run
 
+from .converter import MISSING
+
 BLOCKS = {"p", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "pre", "blockquote", "table", "hr", "div", "section", "article",
           "header", "footer", "main", "figure", "figcaption", "dl", "dt", "dd", "details", "summary", "center", "address", "aside", "nav"}
 SKIP = {"head", "style", "title", "script", "template"}
@@ -244,7 +246,7 @@ class Writer:
         from PIL import Image
         data = self.images.get(str(node.get("src", "")))
         if data is None:
-            return
+            return self.note(MISSING)
         try:
             with Image.open(io.BytesIO(data)) as image:
                 size, kind = image.size, image.format

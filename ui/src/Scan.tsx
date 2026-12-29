@@ -18,7 +18,8 @@ type Pick = { id: string; from: number; to: number; code?: number; edited?: stri
 type Word = { line: number; start: number; end: number; shape: Point[]; box: [number, number, number, number] }
 
 // Kept while Marks is open, so that a look at another page does not lose the highlights.
-const memory: { id?: string; found?: Scanned; picks?: Pick[] } = {}
+type Joined = { parts: { id: string; text: string }[]; text: string }
+const memory: { id?: string; found?: Scanned; picks?: Pick[]; joined?: Joined | null } = {}
 
 const boxOf = (shape: Point[]): Word['box'] => {
   const xs = shape.map((p) => p[0]), ys = shape.map((p) => p[1])
@@ -37,7 +38,7 @@ export function useScanned(picture: Picture | null) {
     scan(picture).then((found) => {
       if (!live) return
       // Whoever opens a picture of a code wants what is in it.
-      Object.assign(memory, { id: picture.id, found, picks: found.codes.map((_, code) => ({ id: fresh(), from: -1, to: -1, code })) })
+      Object.assign(memory, { id: picture.id, found, joined: null, picks: found.codes.map((_, code) => ({ id: fresh(), from: -1, to: -1, code })) })
       setResult({ id: picture.id, found })
     }).catch((e) => live && setResult({ id: picture.id, problem: errorText(e) }))
     return () => { live = false }
@@ -62,6 +63,22 @@ export function ScanHero({ problem, choose, dragging }: { problem?: string; choo
   )
 }
 
+/** What was typed in the one field, with highlights that were added or removed since then. */
+function follow({ parts, text }: Joined, now: Joined['parts']) {
+  let out = text
+  for (const old of parts) {
+    const same = now.find((p) => p.id === old.id)
+    if (same?.text === old.text || !old.text) continue
+    const at = out.indexOf(old.text)
+    if (at < 0) continue                           // it was changed by hand, so it stays
+    const end = at + old.text.length
+    out = same ? out.slice(0, at) + same.text + out.slice(end)
+      : out[end] === '\n' ? out.slice(0, at) + out.slice(end + 1) : out.slice(0, at).replace(/\n$/, '') + out.slice(end)
+  }
+  const added = now.filter((p) => !parts.some((old) => old.id === p.id)).map((p) => p.text)
+  return [...(out ? [out] : []), ...added].join('\n')
+}
+
 export function Reading({ found, choose, close }: { found: Scanned; choose: () => void; close: () => void }) {
   const { state, set } = useActions()
   const toast = useToast()
@@ -70,7 +87,9 @@ export function Reading({ found, choose, close }: { found: Scanned; choose: () =
   const [drag, setDrag] = useState<{ start: number; end: number; moved: boolean } | null>(null)
   const [active, setActive] = useState(0)                 // the line that the keyboard is on
   const [warm, setWarm] = useState<string | null>(null)   // the highlight of the field in use
-  const [joinedEdit, setJoinedEdit] = useState<{ of: string; text: string } | null>(null)
+  const [joinedEdit, setJoinedEdit] = useState<Joined | null>(memory.joined ?? null)      // typed in the one field
+  useEffect(() => { memory.joined = joinedEdit }, [joinedEdit])
+  useEffect(() => { if (!picks.length) setJoinedEdit(null) }, [picks])
   const separate = state.settings.scanFields !== 'joined'
 
   // ---- size
@@ -179,8 +198,8 @@ export function Reading({ found, choose, close }: { found: Scanned; choose: () =
     try { await navigator.clipboard.writeText(text); toast('Text copied') } catch { toast('The text could not be copied. Try again.', 'danger') }
   }
   const visit = (url: string) => void post('/api/open', { what: 'link', url: url.trim() }).catch((e) => toast(errorText(e), 'danger'))
-  const joined = picks.map(textOf).join('\n')
-  const all = joinedEdit?.of === joined ? joinedEdit.text : joined
+  const now = picks.map((p) => ({ id: p.id, text: textOf(p) }))
+  const all = joinedEdit ? follow(joinedEdit, now) : now.map((p) => p.text).join('\n')
   const live = drag?.moved ? shapes(Math.min(drag.start, drag.end), Math.max(drag.start, drag.end)) : []
   const nothing = !found.lines.length && !found.codes.length
 
@@ -256,7 +275,7 @@ export function Reading({ found, choose, close }: { found: Scanned; choose: () =
                 <IconButton size="sm" label={`Remove highlight ${n + 1}`} icon={<X size={15} />} onClick={() => setPicks(picks.filter((x) => x !== p))} />
               </li>)
           })}</ul>
-          : <ul><li><textarea rows={2} value={all} spellCheck={false} aria-label="Highlighted text" onChange={(e) => setJoinedEdit({ of: joined, text: e.target.value })} />
+          : <ul><li><textarea rows={2} value={all} spellCheck={false} aria-label="Highlighted text" onChange={(e) => setJoinedEdit({ parts: now, text: e.target.value })} />
             {isLink(all) && <IconButton size="sm" label="Open link in browser" icon={<ExternalLink size={15} />} onClick={() => visit(all)} />}</li></ul>}
       </section>
     </div>

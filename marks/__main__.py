@@ -77,6 +77,9 @@ def main():
     native.window, native.frame = window, Frame(window, borderless, dark)
 
     def closing():
+        if service.unsaved and not window.create_confirmation_dialog(
+                "Close without saving?", "You have changes that are not saved yet. If you close Marks, they are lost."):
+            return False
         if service.conversions.busy():
             return window.create_confirmation_dialog(
                 "Close Marks?", "Some files are still being converted. If you close Marks, they are not added.")
