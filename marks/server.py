@@ -29,7 +29,7 @@ UI = Path(__file__).parent / "ui"
 PICTURES = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".svg"}
 CLOUD = ("onedrive", "dropbox", "google drive", "googledrive", "icloud", "box sync")
 DEFAULTS = {"library": "", "theme": "system", "textSize": "medium", "recent": [], "favorites": [],
-            "folders": [], "sidebar": True, "target": "markdown", "scanFields": "separate"}
+            "folders": [], "sidebar": True, "target": "markdown", "scanFields": "separate", "window": "windowed"}
 
 
 class Settings:
@@ -207,6 +207,7 @@ class Service:
                     "settings": {"theme": values["theme"], "textSize": values["textSize"],
                                  "sidebar": bool(values["sidebar"]),
                                  "scanFields": "joined" if values["scanFields"] == "joined" else "separate",
+                                 "window": "borderless" if values["window"] == "borderless" else "windowed",
                                  "target": values["target"] if values["target"] in TARGETS else "markdown",
                                  "library": str(self.library.root), "synced": is_synced(self.library.root)}}
 
@@ -407,8 +408,24 @@ class Service:
         @api("POST", "/api/settings")
         def settings(body):
             allowed = {"theme": ("system", "light", "dark"), "textSize": ("small", "medium", "large"),
-                       "sidebar": (True, False), "target": tuple(TARGETS), "scanFields": ("separate", "joined")}
+                       "sidebar": (True, False), "target": tuple(TARGETS), "scanFields": ("separate", "joined"), "window": ("windowed", "borderless")}
             self.settings.update(**{k: v for k, v in body.items() if v in allowed.get(k, ())})
+            if "window" in body and frame():
+                frame().set(borderless=self.settings.values["window"] == "borderless")
+
+        def frame():
+            return getattr(self.native, "frame", None)
+
+        @api("POST", "/api/window")
+        def window(body):
+            """The buttons of a borderless window, and its colour."""
+            if not frame():
+                return {"maximized": False}
+            if body["do"] == "color":
+                frame().set(dark=bool(body["dark"]))
+            elif body["do"] in ("minimize", "maximize", "close"):
+                getattr(frame(), body["do"])()
+            return {"maximized": frame().maximized}
 
         @api("POST", "/api/library/choose")
         def choose(body):

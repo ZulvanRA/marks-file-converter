@@ -29,6 +29,7 @@
 
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; }
+#root { display: flex; flex-direction: column; } #root > .app, #root > .nothing { flex: 1; min-height: 0; }
 body { margin: 0; overflow: hidden; background: var(--rail); color: var(--aui-ink); font: 500 14px/1.45 var(--aui-font); -webkit-font-smoothing: antialiased; }
 button { font: inherit; color: inherit; }
 h1, h2, p, ul, figure { margin: 0; }
@@ -36,9 +37,16 @@ ul { padding: 0; list-style: none; }
 /* No weight of its own, so that a component can place its focus ring itself. */
 :where(:focus-visible) { outline: 2px solid var(--aui-focus); outline-offset: 1px; }
 ::selection { background: color-mix(in srgb, var(--aui-primary) 34%, transparent); }
-.app { display: grid; grid-template-columns: 56px minmax(0, 1fr); height: 100%; }
+.app { display: grid; grid-template-columns: 56px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); height: 100%; }
 .app[data-wide] { grid-template-columns: 244px minmax(0, 1fr); }
 main { min-width: 0; min-height: 0; margin: 6px 6px 6px 0; overflow: hidden; border: 1px solid var(--aui-border); border-radius: 10px; background: var(--page); }
+
+/* ---- the bar of a borderless window */
+.titlebar { flex: none; display: flex; justify-content: flex-end; height: 32px; app-region: drag; user-select: none; }
+.titlebar button { display: grid; place-items: center; width: 46px; height: 100%; padding: 0; border: 0; background: none; color: var(--aui-muted); app-region: no-drag; }
+.titlebar button:hover { background: var(--chosen); color: var(--aui-ink); } .titlebar .titlebar-close:hover { background: #c42b1c; color: #fff; }
+.titlebar button:focus-visible { outline-offset: -3px; } .titlebar .flip { transform: scaleX(-1); }
+.titlebar + .app main { margin-top: 0; } .titlebar + .app .sidebar { padding-top: 4px; }
 
 /* ---- sidebar */
 .sidebar { display: flex; flex-direction: column; align-items: center; gap: 10px; min-width: 0; min-height: 0; padding: 12px 8px 10px; }
@@ -122,14 +130,23 @@ main { min-width: 0; min-height: 0; margin: 6px 6px 6px 0; overflow: hidden; bor
 .reader-tools > :last-child { margin-left: 6px; }
 .reader-body { display: flex; flex: 1; min-height: 0; }
 .reader-body > .article, .split { flex: 1; min-width: 0; height: 100%; }
-.reader-wait { display: grid; gap: 14px; max-width: 700px; margin: 80px auto; padding: 0 24px; }
+.wait-article > div { display: grid; gap: 26px; max-width: 720px; margin-inline: auto; } .wait-article { flex: 1; overflow: hidden; }
+.wait-text { display: grid; gap: 13px; } .wait-title { display: grid; gap: 8px; }
+.wait-page { display: grid; align-content: start; gap: 30px; max-width: 900px; aspect-ratio: 1 / 1.414; margin: 0 auto; padding: 9%; background: var(--page); box-shadow: 0 1px 3px rgba(0, 0, 0, .16); }
+.original:has(> .wait-page) { position: relative; overflow: hidden; }
+.wait-note { position: absolute; left: 50%; bottom: 24px; translate: -50% 0; padding: 8px 14px; border-radius: 99px; background: var(--aui-overlay); box-shadow: 0 0 0 1px var(--aui-border), 0 8px 24px -8px rgba(0, 0, 0, .4); white-space: nowrap; }
+.wait-under { margin-top: 10px; } .wait-hero { margin: 16px auto 32px; }
+.wait-rows { margin-top: 20px; } .wait-rows > div { display: flex; align-items: center; gap: 12px; height: 51px; padding: 0 8px; border-bottom: 1px solid var(--aui-border); } .wait-rows > div > :last-child { margin-left: auto; }
+.wait-link { display: flex; align-items: center; gap: 10px; height: 26px; padding: 0 8px; }
+.original figure > img { background: #fff; }
+.page-image { position: relative; display: block; } .page-image > .ui-sklc { position: absolute; inset: 0; } .page-image > img { position: relative; height: 100%; }
 .article { height: 100%; overflow: auto; padding: 36px clamp(20px, 4vw, 56px) 120px; outline-offset: -2px; }
 .pane { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .pane > .article { flex: 1; min-height: 0; }
 .beside { padding: 8px 12px; border-bottom: 1px solid var(--aui-border); }
 .original { flex: 1; min-height: 0; overflow: auto; padding: 16px; background: var(--aui-subtle); outline-offset: -2px; }
 .original figure { position: relative; max-width: 900px; margin: 0 auto 16px; }
-.original img { display: block; width: 100%; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .16); }
+.original img { display: block; width: 100%; box-shadow: 0 1px 3px rgba(0, 0, 0, .16); }
 .original figcaption { position: absolute; right: 8px; bottom: 8px; padding: 1px 8px; border-radius: 99px; background: rgba(0, 0, 0, .66); color: #fff; font-size: 12px; }
 .original-wait { height: 70vh !important; }
 .original-none { display: grid; flex: 1; justify-items: center; align-content: center; gap: 14px; height: 100%; padding: 24px; text-align: center; color: var(--aui-muted); background: var(--aui-subtle); }

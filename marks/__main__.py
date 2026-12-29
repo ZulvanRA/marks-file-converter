@@ -12,8 +12,8 @@ def data_folder():
 
 
 class Native:
-    """Windows file dialogs."""
-    window = None
+    """The window and the file dialogs of Windows."""
+    window = frame = None
     folder = str(Path.home() / "Downloads")     # where the last file was saved
 
     def choose_folder(self, start):
@@ -64,13 +64,17 @@ def main():
         return
     ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Marks.App")
     import webview
+    from .frame import Frame
     native = Native()
     service = Service(data_folder(), native)
     dark = service.settings.values["theme"] == "dark" or service.settings.values["theme"] == "system" and prefers_dark()
     webview.settings["ALLOW_DOWNLOADS"] = False
-    window = webview.create_window("Marks", serve(service), width=1280, height=820, min_size=(860, 560),
+    borderless = service.settings.values["window"] == "borderless"
+    # The page needs to know this before it can ask, or it would start in the wrong colour.
+    address = f"{serve(service)}&dark={int(dark)}&borderless={int(borderless)}&sidebar={int(bool(service.settings.values['sidebar']))}"
+    window = webview.create_window("Marks", address, width=1280, height=820, min_size=(860, 560),
                                    background_color="#111214" if dark else "#ffffff", text_select=True)
-    native.window = window
+    native.window, native.frame = window, Frame(window, borderless, dark)
 
     def closing():
         if service.conversions.busy():

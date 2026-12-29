@@ -7,14 +7,14 @@ import { DropdownMenu } from '@/components/ui/dropdown-menu-clean'
 import { IconButton } from '@/components/ui/icon-button-clean'
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable-clean'
 import { SegmentedControl } from '@/components/ui/segmented-control-clean'
-import { Skeleton } from '@/components/ui/skeleton-clean'
 import { Tooltip } from '@/components/ui/tooltip-clean'
 import { useActions } from './actions'
 import { ApiError, errorText, folderUrl, get, plural, post, type Mark } from './api'
 import { findRanges } from './find'
 import { Markdown } from './Markdown'
 import { Mascot } from './Mascot'
-import { Original } from './Viewer'
+import { Original, TextSizeMenu } from './Viewer'
+import { WaitingReader } from './Waiting'
 import { useToast } from './Toasts'
 
 type Mode = 'read' | 'compare' | 'edit'
@@ -201,7 +201,7 @@ export function Reader({ id, find }: { id: string; find?: string }) {
   }, [])
 
   if (problem) return <div className="nothing"><Mascot size={112} mood="sad" /><h2>This document cannot be opened</h2><p>{problem}</p><Button onClick={() => go({ name: 'home' })}>Go to Home</Button></div>
-  if (!mark) return <div className="reader-wait"><Skeleton /><Skeleton /><Skeleton /></div>
+  if (!mark) return <WaitingReader />
 
   const text = (value: string) => (
     <div className="article" ref={article} data-size={state.settings.textSize} onScroll={onScroll('text')} tabIndex={0} role="region" aria-label="Document"
@@ -224,6 +224,7 @@ export function Reader({ id, find }: { id: string; find?: string }) {
         <SegmentedControl<Mode> aria-label="View" value={mode} onChange={change}
           options={[{ value: 'read', label: 'Read' }, { value: 'compare', label: 'Compare', disabled: !mark.original }, { value: 'edit', label: 'Edit' }]} />
         <div className="reader-tools">
+          <TextSizeMenu />
           {mode === 'edit' ? <>
             <Button variant="secondary" onClick={() => change('read')}>{dirty ? 'Cancel' : 'Close'}</Button>
             <Button onClick={save} loading={saving} disabled={!dirty}>Save</Button>

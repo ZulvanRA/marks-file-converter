@@ -3,12 +3,12 @@ import { Ellipsis, X } from 'lucide-react'
 import { Button } from '@/components/ui/button-clean'
 import { DropdownMenu } from '@/components/ui/dropdown-menu-clean'
 import { IconButton } from '@/components/ui/icon-button-clean'
-import { Skeleton } from '@/components/ui/skeleton-clean'
 import { useActions } from './actions'
 import { errorText, fileSize, get, plural, post, when, type Listing } from './api'
 import { Mascot, TypeIcon } from './Mascot'
 import { useToast } from './Toasts'
 import { useTargets } from './Viewer'
+import { WaitingList } from './Waiting'
 import { SlideText } from './SlideText'
 
 /** The documents in a folder of the computer. Marks only looks; nothing is copied or changed. */
@@ -34,7 +34,7 @@ export function OutsidePage({ root, path }: { root: string; path: string }) {
 
   if (problem) return <div className="nothing"><Mascot size={112} mood="sad" /><h2>This folder cannot be opened</h2><p>{problem}</p>
     <Button variant="secondary" onClick={close}>Remove from sidebar</Button></div>
-  if (!data) return <div className="reader-wait"><Skeleton /><Skeleton /><Skeleton /></div>
+  if (!data) return <WaitingList />
   const parts = path ? path.split('/') : []
   return (
     <div className="page">

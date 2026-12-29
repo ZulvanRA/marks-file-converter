@@ -10,6 +10,7 @@ import { errorText, fileSize, openCompress, post, type Bulky, type Level, type S
 import { Mascot, TypeIcon } from './Mascot'
 import type { Picture } from './Scan'
 import { useToast } from './Toasts'
+import { PageImage } from './Waiting'
 
 export const COMPRESSIBLE = '.pdf,.jpg,.jpeg,.png,.webp,.bmp'
 export const canCompress = (name: string) => COMPRESSIBLE.split(',').some((t) => name.toLowerCase().endsWith(t))
@@ -123,7 +124,7 @@ function Compare({ file, choose, close }: { file: Bulky; choose: () => void; clo
           options={[{ value: 'original', label: 'Original' }, { value: 'smaller', label: 'Compressed', disabled: !smaller }]} /></div>
         <div className="original" tabIndex={0} role="region" aria-label={shown === 'original' ? 'Original' : 'Compressed'}>
           {file.pages.length ? file.pages.map(([w, h], i) => (
-            <figure key={i}><img loading="lazy" style={{ aspectRatio: `${w} / ${h}` }} alt={`Page ${i + 1}`} src={`${source}?n=${i + 1}`} />
+            <figure key={i}><PageImage size={[w, h]} alt={`Page ${i + 1}`} src={`${source}?n=${i + 1}`} />
               {file.pages.length > 1 && <figcaption>{i + 1}</figcaption>}</figure>
           )) : <figure><img alt={file.name} src={source} /></figure>}
         </div>

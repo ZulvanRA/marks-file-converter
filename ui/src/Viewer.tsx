@@ -1,16 +1,17 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
-import { ArrowRightLeft, Ellipsis, ExternalLink, ScanText } from 'lucide-react'
+import { ALargeSmall, ArrowRightLeft, Ellipsis, ExternalLink, ScanText } from 'lucide-react'
 import { Button } from '@/components/ui/button-clean'
 import { DropdownMenu, type DropdownMenuItem } from '@/components/ui/dropdown-menu-clean'
 import { IconButton } from '@/components/ui/icon-button-clean'
 import { useActions } from './actions'
 import { canCompress } from './Compress'
 import { iconType } from './Home'
-import { errorText, get, post, TARGET_NAMES, type Mark, type Shown, type Target } from './api'
+import { errorText, get, post, TARGET_NAMES, type Mark, type Shown, type Target, type TextSize } from './api'
 import { Markdown } from './Markdown'
 import { Mascot, toneOf, TypeIcon } from './Mascot'
 import { isPicture } from './Scan'
 import { useToast } from './Toasts'
+import { PageImage, WaitingPage, WaitingText } from './Waiting'
 
 const slow = /^(doc|rtf|odt|ppt|odp)/
 
@@ -32,7 +33,7 @@ const Pages = ({ shown, pane, label }: { shown: Extract<Shown, { kind: 'pages' }
   <div className="original" ref={pane} tabIndex={0} role="region" aria-label={label}>
     {shown.pages.map(([w, h], i) => (
       <figure key={i} data-page={i + 1}>
-        <img loading="lazy" style={{ aspectRatio: `${w} / ${h}` }} alt={`Page ${i + 1}`} src={`/page?key=${shown.key}&n=${i + 1}&w=1500`} />
+        <PageImage size={[w, h]} alt={`Page ${i + 1}`} src={`/page?key=${shown.key}&n=${i + 1}&w=1500`} />
         {shown.pages.length > 1 && <figcaption>{i + 1}</figcaption>}
       </figure>
     ))}
@@ -40,9 +41,17 @@ const Pages = ({ shown, pane, label }: { shown: Extract<Shown, { kind: 'pages' }
 )
 
 const Waiting = ({ type }: { type: string }) => (
-  <div className="original-none" role="status"><Mascot size={84} mood="working" tone={toneOf(type)} />
-    <p>{slow.test(type) ? 'Opening with Microsoft Office. This can take a few seconds.' : 'Opening'}</p></div>
+  <WaitingPage note={slow.test(type) ? 'Opening with Microsoft Office. This can take a few seconds.' : undefined} />
 )
+
+const SIZES: [TextSize, string][] = [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']]
+
+/** The text size, on the document itself. The same setting for all documents. */
+export function TextSizeMenu() {
+  const { state, set } = useActions()
+  return <DropdownMenu align="end" title="Text size" width={160} trigger={({ triggerProps }) => <IconButton label="Text size" icon={<ALargeSmall size={18} />} {...triggerProps} />}
+    items={SIZES.map(([value, label]) => ({ label, checked: state.settings.textSize === value, keepOpen: true, onSelect: () => set({ textSize: value }) }))} />
+}
 
 /** The Original beside its Markdown. */
 export function Original({ mark, pane }: { mark: Mark; pane: RefObject<HTMLDivElement | null> }) {
@@ -96,6 +105,7 @@ export function FileView({ root, path }: { root: string; path: string }) {
           <h1 title={file}>{file}</h1>
         </div>
         <div className="reader-tools">
+          {shown?.kind === 'markdown' && <TextSizeMenu />}
           <DropdownMenu align="end" aria-label="More actions" trigger={({ triggerProps }) => <IconButton label="More actions" icon={<Ellipsis size={16} />} {...triggerProps} />}
             items={[
               { label: 'Open in its own app', onSelect: () => open('file') },
@@ -112,7 +122,7 @@ export function FileView({ root, path }: { root: string; path: string }) {
         </div>
       </header>
       <div className="reader-body">
-        {!shown ? <Waiting type={type} /> : shown.kind === 'pages' ? <Pages shown={shown} label={file} /> : shown.kind === 'markdown' ? (
+        {!shown ? (/^(xls|csv|tsv|ods|txt|log|html?|xhtml|epub|ipynb|json|xml|ya?ml)/.test(type) ? <WaitingText /> : <Waiting type={type} />) : shown.kind === 'pages' ? <Pages shown={shown} label={file} /> : shown.kind === 'markdown' ? (
           <div className="article" ref={scroller} data-size={state.settings.textSize} tabIndex={0} role="region" aria-label={file}>
             <Markdown text={shown.text.replace(/^<!-- page \d+ -->\n*/gm, '')} base={shown.base} />
           </div>

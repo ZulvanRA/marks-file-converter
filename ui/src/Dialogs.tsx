@@ -127,7 +127,7 @@ function Confirm({ ask, close }: { ask: Of<'delete' | 'delete-folder' | 'again'>
 function Settings({ close }: { close: () => void }) {
   const { state, refresh, go } = useActions()
   const toast = useToast()
-  const { theme, textSize, library, synced } = state.settings
+  const { theme, textSize, library, synced, window: frame } = state.settings
   const set = (values: object) => post('/api/settings', values).then(refresh).catch((e) => toast(errorText(e), 'danger'))
   const choose = async () => {
     try {
@@ -144,6 +144,9 @@ function Settings({ close }: { close: () => void }) {
         <div className="setting"><span id="set-size">Text size in documents</span>
           <SegmentedControl<TextSize> aria-labelledby="set-size" value={textSize} onChange={(v) => set({ textSize: v })}
             options={[{ value: 'small', label: 'Small' }, { value: 'medium', label: 'Medium' }, { value: 'large', label: 'Large' }]} /></div>
+        <div className="setting"><span id="set-window">Window</span>
+          <SegmentedControl<'windowed' | 'borderless'> aria-labelledby="set-window" value={frame} onChange={(v) => set({ window: v })}
+            options={[{ value: 'windowed', label: 'Windowed' }, { value: 'borderless', label: 'Borderless' }]} /></div>
         <div className="setting setting-tall"><span>Library folder</span><code>{library}</code>
           {synced && <p className="cloud"><CloudAlert size={16} aria-hidden />This folder looks like it is synced to the cloud, so your documents may be uploaded.</p>}
           <div><Button size="sm" variant="secondary" onClick={choose}>Use another folder</Button>

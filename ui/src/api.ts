@@ -19,7 +19,7 @@ export type AppState = {
   folders: string[]; marks: MarkSummary[]; recent: string[]; conversions: Conversion[]
   version: string; native: boolean
   targets: Record<Target, string[]>; views: { root: string; name: string; path: string }[]
-  settings: { theme: Theme; textSize: TextSize; library: string; synced: boolean; sidebar: boolean; target: Target; scanFields: 'separate' | 'joined' }
+  settings: { theme: Theme; textSize: TextSize; library: string; synced: boolean; sidebar: boolean; target: Target; scanFields: 'separate' | 'joined'; window: 'windowed' | 'borderless' }
 }
 export type Shown =
   | { kind: 'pages'; key: string; pages: [number, number][] }

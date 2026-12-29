@@ -10,10 +10,11 @@ A Windows app that turns PDF, Word, Excel, PowerPoint, web pages, e-books, noteb
 - **Image to text** (in the menu on Home): open, drop or paste a picture, highlight the words you need, and copy them. Each highlight gets its own field, or all share one. QR codes and barcodes are read too. Nothing is saved.
 - **Compress** (in the menu on Home): make a PDF, JPG, PNG, WebP or BMP smaller. Pick one of three levels, compare it with the original, and save it as a new file. Text and links in a PDF stay as they are.
 - **Open a folder**: look at the documents in any folder of the computer. Marks copies and changes nothing there.
-- **Read**: contents, `Ctrl+F` to find, *Copy Markdown*, *Export* as web page or PDF.
+- **Read**: contents, `Ctrl+F` to find, text size (the same for all documents), *Copy Markdown*, *Export* as web page or PDF.
 - **Compare**: the original PDF or picture next to its Markdown. Word and PowerPoint originals show here when Microsoft Office is installed. Excel originals open in their own app.
 - **Edit**: `Ctrl+E`, save with `Ctrl+S`.
 - **Search** all documents with `Ctrl+K`. Close or open the sidebar with `Ctrl+B`.
+- **Window** (in Settings): *Windowed* has the title bar of Windows, *Borderless* has a slim bar in the colour of Marks. Drag it to move the window, double-click it to maximize.
 
 ## Where documents are
 
@@ -44,7 +45,7 @@ Uninstalling Marks leaves this folder alone. Settings are in `%APPDATA%\Marks`.
     .venv\Scripts\python -m marks                 # the app
     .venv\Scripts\python -m marks --serve 8765    # without a window, prints an address
     .venv\Scripts\python -m pytest
-    .\build.ps1                                   # dist\Marks-Setup-1.5.0.exe (needs Inno Setup 6)
+    .\build.ps1                                   # dist\Marks-Setup-1.6.0.exe (needs Inno Setup 6)
 
 The Satoshi font files are not in git, because their license does not allow passing them on. Download them from fontshare.com and put `Satoshi-Variable.woff2` and `Satoshi-VariableItalic.woff2` in `ui/src/fonts`.
 

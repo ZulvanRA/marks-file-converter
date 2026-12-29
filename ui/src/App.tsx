@@ -12,9 +12,15 @@ import { Reader } from './Reader'
 import { isPicture, PICTURES, type Picture } from './Scan'
 import { Sidebar } from './Sidebar'
 import { Stage, type Draft, type Staged } from './Stage'
+import { Titlebar } from './Titlebar'
 import { Toasts, useToast } from './Toasts'
 import { Tray } from './Tray'
 import { FileView } from './Viewer'
+import { WaitingApp } from './Waiting'
+
+/** What the window knows before the first answer of the server. */
+const start = new URLSearchParams(location.search)
+if (start.has('dark') ? start.get('dark') === '1' : matchMedia('(prefers-color-scheme: dark)').matches) document.documentElement.classList.add('dark')
 
 export default function App() {
   return <Toasts><Marks /></Toasts>
@@ -164,10 +170,15 @@ function Marks() {
   }, [receive, toast, set])
 
   // ---- theme
-  const theme = state?.settings.theme ?? 'system'
+  const theme = state?.settings.theme
   useEffect(() => {
     const media = matchMedia('(prefers-color-scheme: dark)')
-    const apply = () => document.documentElement.classList.toggle('dark', theme === 'dark' || (theme === 'system' && media.matches))
+    if (!theme) return
+    const apply = () => {
+      const dark = theme === 'dark' || (theme === 'system' && media.matches)
+      document.documentElement.classList.toggle('dark', dark)
+      post('/api/window', { do: 'color', dark }).catch(() => {})
+    }
     apply()
     media.addEventListener('change', apply)
     return () => media.removeEventListener('change', apply)
@@ -201,13 +212,15 @@ function Marks() {
     pick: () => files.current?.click(), search: () => setPalette(true),
   }, [state, view, go, refresh, add, favorite, set, viewFolder, convert])
 
-  if (!actions || !state) return problem
-    ? <div className="nothing"><Mascot size={112} mood="sad" /><h2>Marks could not start</h2><p>{problem}</p></div> : null
+  const bar = state ? state.settings.window === 'borderless' : start.get('borderless') === '1'
+  if (!actions || !state) return <>{bar && <Titlebar />}{problem
+    ? <div className="nothing"><Mascot size={112} mood="sad" /><h2>Marks could not start</h2><p>{problem}</p></div> : <WaitingApp wide={start.get('sidebar') !== '0'} />}</>
   const target = state.settings.target
   const place = view.name === 'folder' && view.folder ? ` in ${folderName(view.folder)}` : ''
   const chosen = (e: React.ChangeEvent<HTMLInputElement>) => { void add([...(e.target.files ?? [])]); e.target.value = '' }
   return (
     <ActionsContext.Provider value={actions}>
+      {bar && <Titlebar />}
       <div className="app" data-wide={state.settings.sidebar || undefined}>
         <Sidebar />
         <main>

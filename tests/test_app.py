@@ -322,3 +322,22 @@ def test_compress_saves_only_when_asked(site, tmp_path):
     assert send("a.docx", b"PK")[0] == 400 and send("a.pdf", b"broken")[0] == 400
     assert site("/api/compress/run", {"key": "nope", "level": "small"})[0] == 400
     assert site("/api/compress/run", {"key": file["key"], "level": "huge"})[0] == 400
+
+
+def test_window_kind(site):
+    assert site("/api/state")[1]["settings"]["window"] == "windowed"
+    assert site("/api/window", {"do": "maximize"})[1] == {"maximized": False}      # without a window of its own
+    done = []
+
+    class Frame:
+        maximized = True
+        set = staticmethod(lambda **change: done.append(change))
+        minimize = staticmethod(lambda: done.append("minimize"))
+    site.service.native.frame = Frame()
+    site("/api/settings", {"window": "borderless"})
+    site("/api/settings", {"window": "round"})
+    assert site("/api/state")[1]["settings"]["window"] == "borderless"
+    assert site("/api/window", {"do": "minimize"})[1] == {"maximized": True}
+    site("/api/window", {"do": "color", "dark": True})
+    site("/api/window", {"do": "set"})
+    assert done == [{"borderless": True}, {"borderless": True}, "minimize", {"dark": True}]
