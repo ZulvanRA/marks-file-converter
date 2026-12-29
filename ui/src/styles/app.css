@@ -29,7 +29,7 @@
 
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; }
-#root { display: flex; flex-direction: column; } #root > .app, #root > .nothing { flex: 1; min-height: 0; }
+#root { position: relative; display: flex; flex-direction: column; } #root > .app, #root > .nothing { flex: 1; min-height: 0; }
 body { margin: 0; overflow: hidden; background: var(--rail); color: var(--aui-ink); font: 500 14px/1.45 var(--aui-font); -webkit-font-smoothing: antialiased; }
 button { font: inherit; color: inherit; }
 h1, h2, p, ul, figure { margin: 0; }
@@ -42,11 +42,13 @@ ul { padding: 0; list-style: none; }
 main { min-width: 0; min-height: 0; margin: 6px 6px 6px 0; overflow: hidden; border: 1px solid var(--aui-border); border-radius: 10px; background: var(--page); }
 
 /* ---- the bar of a borderless window */
-.titlebar { flex: none; display: flex; justify-content: flex-end; height: 32px; app-region: drag; user-select: none; }
+/* It lies over the top of the sidebar, so that the name of the app and the buttons share one row. */
+.titlebar { position: absolute; inset: 0 0 auto; display: flex; justify-content: flex-end; height: 38px; app-region: drag; user-select: none; }
 .titlebar button { display: grid; place-items: center; width: 46px; height: 100%; padding: 0; border: 0; background: none; color: var(--aui-muted); app-region: no-drag; }
 .titlebar button:hover { background: var(--chosen); color: var(--aui-ink); } .titlebar .titlebar-close:hover { background: #c42b1c; color: #fff; }
 .titlebar button:focus-visible { outline-offset: -3px; } .titlebar .flip { transform: scaleX(-1); }
-.titlebar + .app main { margin-top: 0; } .titlebar + .app .sidebar { padding-top: 4px; }
+.titlebar + .app main { margin-top: 38px; } .titlebar + .app .sidebar { padding-top: 0; }
+.titlebar + .app .brand { position: relative; height: 38px; app-region: drag; user-select: none; } .titlebar + .app .brand button { app-region: no-drag; }
 
 /* ---- sidebar */
 .sidebar { display: flex; flex-direction: column; align-items: center; gap: 10px; min-width: 0; min-height: 0; padding: 12px 8px 10px; }
