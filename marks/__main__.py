@@ -23,7 +23,7 @@ class Native:
 
     def save_file(self, name, kind):
         import webview
-        label = {"html": "Web page (*.html)", "pdf": "PDF document (*.pdf)"}[kind]
+        label = {"html": "Web page (*.html)", "pdf": "PDF document (*.pdf)"}.get(kind) or f"{kind.upper()} picture (*.{kind})"
         found = self.window.create_file_dialog(webview.FileDialog.SAVE, directory=self.folder, save_filename=name, file_types=(label,))
         if not found:
             return None

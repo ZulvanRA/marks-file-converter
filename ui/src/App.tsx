@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActionsContext, folderName, viewOf, type Actions, type Ask, type View } from './actions'
 import { droppedFiles, errorText, get, isActive, plural, post, TARGET_NAMES, upload, type AppState, type Conversion, type MarkSummary, type Target } from './api'
+import { canCompress, COMPRESSIBLE } from './Compress'
 import { Dialogs } from './Dialogs'
 import { Home, iconType } from './Home'
 import { ListPage } from './MarkList'
@@ -31,6 +32,8 @@ function Marks() {
   const folder = useRef<HTMLInputElement>(null)
   const pictures = useRef<HTMLInputElement>(null)
   const [picture, setPicture] = useState<Picture | null>(null)      // in Image to text
+  const heavy = useRef<HTMLInputElement>(null)
+  const [bulky, setBulky] = useState<Picture | null>(null)          // in Compress
   const guard = useRef<Actions['guard']['current']>(null)
   const alone = useRef<string | null>(null)            // a single file that opens when it is ready
   const [draft, setDraft] = useState<Draft | null>(null)      // files that wait to become one PDF
@@ -90,10 +93,18 @@ function Marks() {
     if (list.length > 1) toast('Only the first picture was opened')
     setPicture({ id: crypto.randomUUID(), file })
   }, [toast])
+  const shrinkFile = useCallback((list: File[]) => {
+    const file = list.find((f) => canCompress(f.name))
+    if (!file) return toast('Compress works with PDF, JPG, PNG, WebP and BMP files.', 'danger')
+    if (list.length > 1) toast('Only the first file was opened')
+    setBulky({ id: crypto.randomUUID(), file })
+  }, [toast])
   /** Files that are dropped or pasted go to what is on the screen. */
   const receive = useCallback((list: File[]) => {
-    if (now.current.view.name === 'scan' && !now.current.draft) { if (list.length) readFile(list) } else void addRef.current(list)
-  }, [readFile])
+    const { view, draft } = now.current
+    if (draft || (view.name !== 'scan' && view.name !== 'compress')) return void addRef.current(list)
+    if (list.length) (view.name === 'scan' ? readFile : shrinkFile)(list)
+  }, [readFile, shrinkFile])
   const add = useCallback(async (list: File[]) => {
     const { state, view, draft } = now.current
     if (!state || !list.length) return
@@ -186,6 +197,7 @@ function Marks() {
   const actions = useMemo<Actions | null>(() => state && {
     state, view, go, ask: setAsk, refresh, add, favorite, guard, set, viewFolder: () => void viewFolder(), convert: (r, p, t) => void convert(r, p, t),
     readPicture: (root, path) => { setPicture({ id: crypto.randomUUID(), root, path }); go({ name: 'scan' }) },
+    compress: (root, path) => { setBulky({ id: crypto.randomUUID(), root, path }); go({ name: 'compress' }) },
     pick: () => files.current?.click(), search: () => setPalette(true),
   }, [state, view, go, refresh, add, favorite, set, viewFolder, convert])
 
@@ -199,14 +211,15 @@ function Marks() {
       <div className="app" data-wide={state.settings.sidebar || undefined}>
         <Sidebar />
         <main>
-          {view.name === 'home' || view.name === 'scan' ? <Home dragging={dragging} pickFolder={() => folder.current?.click()}
-              picture={picture} setPicture={setPicture} choosePicture={() => pictures.current?.click()} />
+          {view.name === 'home' || view.name === 'scan' || view.name === 'compress' ? <Home dragging={dragging} pickFolder={() => folder.current?.click()}
+              picture={picture} setPicture={setPicture} choosePicture={() => pictures.current?.click()}
+              bulky={bulky} setBulky={setBulky} chooseBulky={() => heavy.current?.click()} />
             : view.name === 'mark' ? <Reader key={view.id} id={view.id} find={view.find} />
             : view.name === 'file' ? <FileView key={view.root + view.path} root={view.root} path={view.path} />
             : view.name === 'outside' ? <OutsidePage root={view.root} path={view.path} /> : <ListPage />}
         </main>
       </div>
-      {dragging && !draft && view.name !== 'home' && !(view.name === 'scan' && !picture) && <div className="drop"><Mascot size={140} mood="wide" tone={view.name === 'scan' ? 'yellow' : toneOf(iconType(target))} /><strong>{view.name === 'scan' ? 'Drop to read the text' : `Drop to turn into ${TARGET_NAMES[target]}${place}`}</strong></div>}
+      {dragging && !draft && view.name !== 'home' && !(view.name === 'scan' && !picture) && !(view.name === 'compress' && !bulky) && <div className="drop"><Mascot size={140} mood="wide" tone={view.name === 'scan' || view.name === 'compress' ? toneOf(view.name) : toneOf(iconType(target))} /><strong>{view.name === 'scan' ? 'Drop to read the text' : view.name === 'compress' ? 'Drop to make it smaller' : `Drop to turn into ${TARGET_NAMES[target]}${place}`}</strong></div>}
       {draft && <Stage draft={draft} change={setDraft} close={() => setDraft(null)} dragging={dragging}
         started={(ids, made) => { ids.forEach((id) => drafts.current.set(id, made)); alone.current = ids[0] ?? null; setDraft(null); void poll() }} />}
       <Tray poll={() => void poll()} edit={(id) => (drafts.current.has(id) ? () => setDraft(drafts.current.get(id)!) : undefined)} />
@@ -214,6 +227,7 @@ function Marks() {
       <Dialogs ask={ask} close={() => setAsk(null)} />
       <input ref={files} type="file" multiple hidden accept={(draft || target === 'pdf' ? [...state.targets.pdf, '.pdf'] : state.targets[target]).join(',')} onChange={chosen} />
       <input ref={pictures} type="file" hidden accept={PICTURES} onChange={(e) => { const list = [...(e.target.files ?? [])]; e.target.value = ''; if (list.length) readFile(list) }} />
+      <input ref={heavy} type="file" hidden accept={COMPRESSIBLE} onChange={(e) => { const list = [...(e.target.files ?? [])]; e.target.value = ''; if (list.length) shrinkFile(list) }} />
       <input ref={(el) => { folder.current = el; el?.setAttribute('webkitdirectory', '') }} type="file" hidden onChange={chosen} />
     </ActionsContext.Provider>
   )

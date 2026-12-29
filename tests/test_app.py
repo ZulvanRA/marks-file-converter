@@ -296,3 +296,29 @@ def test_scan_stores_nothing(site, tmp_path):
     assert site("/api/scan", {"root": "", "path": "../in.png"})[0] == 400
     assert {p for p in (tmp_path / "lib").rglob("*")} == before and not list((tmp_path / "data").rglob("scan-*"))
     assert site("/api/state")[1]["conversions"] == []
+
+
+def test_compress_saves_only_when_asked(site, tmp_path):
+    from test_compress import photo, scanned
+    photo().save(tmp_path / "in.jpg", quality=97)
+    scanned(tmp_path / "in.pdf")
+    library = lambda: {p.name for p in (tmp_path / "lib").rglob("*") if p.is_file()}
+    before = library()
+
+    def send(name, data):
+        body = f'--B\r\nContent-Disposition: form-data; name="file"; filename="{name}"\r\n\r\n'.encode() + data + b"\r\n--B--\r\n"
+        return site("/api/compress", data=body, headers={"Content-Type": "multipart/form-data; boundary=B"})
+    status, file = send("in.jpg", (tmp_path / "in.jpg").read_bytes())
+    assert status == 200 and file["pages"] == []
+    assert site("/api/compress/save", {"key": file["key"], "level": "small", "where": "library"})[0] == 400      # not made yet
+    found = site("/api/compress/run", {"key": file["key"], "level": "small"})[1]
+    assert found["smaller"] and found["after"] < found["before"] == (tmp_path / "in.jpg").stat().st_size
+    assert len(site(f"/compress/{file['key']}/small", raw=True)[1]) == found["after"]
+    assert site(f"/compress/{file['key']}/best", raw=True)[0] == 404 and library() == before
+    for name in ("in compressed.jpg", "in compressed (2).jpg"):
+        assert site("/api/compress/save", {"key": file["key"], "level": "small", "where": "library"})[1]["id"] == name
+    status, file = send("in.pdf", (tmp_path / "in.pdf").read_bytes())
+    assert len(file["pages"]) == 2 and site(f"/compress/{file['key']}/original?n=2", raw=True)[1].startswith(b"\x89PNG")
+    assert send("a.docx", b"PK")[0] == 400 and send("a.pdf", b"broken")[0] == 400
+    assert site("/api/compress/run", {"key": "nope", "level": "small"})[0] == 400
+    assert site("/api/compress/run", {"key": file["key"], "level": "huge"})[0] == 400

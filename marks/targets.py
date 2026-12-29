@@ -1,4 +1,4 @@
-"""Turn a file into something other than Markdown: a PDF, an Excel workbook, or pictures.
+"""Turn a file into something other than Markdown: a PDF, a Word file, an Excel workbook, or pictures.
 
 Word, Excel and PowerPoint files are printed by the Office apps of this computer,
 which keeps their layout. Without Office they are printed from their Markdown.
@@ -24,9 +24,11 @@ CODE = (".json", ".xml", ".yaml", ".yml")
 TARGETS = {
     "markdown": sorted(CONVERTERS),
     "pdf": sorted(READABLE - {".pdf"}),
+    "word": sorted({*CONVERTERS, *WORD} - {".docx"}),
     "excel": sorted({*CONVERTERS, ".xlsb", ".ods"} - {".xlsx", ".xlsm", ".txt", ".log", *CODE}),
     "images": sorted(READABLE - {".png"}),
 }
+NAMES = {"pdf": "a PDF", "word": "a Word file", "excel": "an Excel file"}
 
 
 def make(path, target, out, progress=lambda text: None, helper=lambda pid: None):
@@ -34,12 +36,14 @@ def make(path, target, out, progress=lambda text: None, helper=lambda pid: None)
     path, out = Path(path), Path(out)
     suffix = path.suffix.lower()
     if suffix not in TARGETS[target]:
-        raise ConvertError(f"Marks cannot turn {suffix or 'this'} files into {'an Excel file' if target == 'excel' else target}.")
+        raise ConvertError(f"Marks cannot turn {suffix or 'this'} files into {NAMES.get(target, target)}.")
     converter.check(path)
     out.mkdir(parents=True, exist_ok=True)
     try:
         if target == "excel":
             return to_excel(path, out / "result.xlsx", progress, helper)
+        if target == "word":
+            return to_word(path, out / "result.docx", progress, helper)
         if target == "pdf":
             return to_pdf(path, out / "result.pdf", progress, helper)
         return to_images(path, out, progress, helper)
@@ -195,7 +199,7 @@ def with_office(name, run, path, target, helper):
     pythoncom.CoInitialize()
     try:
         run(str(path), str(target), helper)
-        return None if target.is_file() and target.stat().st_size else "It made no PDF."
+        return None if target.is_file() and target.stat().st_size else "It made no file."
     except pythoncom.com_error as e:
         target.unlink(missing_ok=True)
         return (e.excepinfo and e.excepinfo[2]) or "It may not be installed."
@@ -215,7 +219,7 @@ def process_of(window):
     return win32process.GetWindowThreadProcessId(window)[1]
 
 
-def word(path, target, helper):
+def word(path, target, helper, save=lambda doc, target: doc.ExportAsFixedFormat(target, 17)):
     import win32gui
     app = start("Word")
     try:
@@ -229,11 +233,15 @@ def word(path, target, helper):
             helper(process_of(found[0]))
         # A wrong password makes a locked file fail instead of asking for one.
         doc = app.Documents.Open(path, False, True, False, "-", "-", False, "-", "-", 0, 0, False)
-        doc.ExportAsFixedFormat(target, 17)
+        save(doc, target)
         doc.Close(0)
     finally:
         app.Quit(0)
         helper(None)
+
+
+def word_resave(path, target, helper):
+    word(path, target, helper, lambda doc, target: doc.SaveAs2(target, 16))
 
 
 def open_workbook(app, path):
@@ -307,6 +315,32 @@ def _powerpoint(path, target, helper, pythoncom, client):
         app.AutomationSecurity = security
         if mine and not app.Presentations.Count:
             app.Quit()
+
+
+# ---- Word
+
+def to_word(path, target, progress, helper):
+    """An editable document. Word opens its own old types; everything else is
+    written from its Markdown, which also holds the text of scans."""
+    suffix = path.suffix.lower()
+    if suffix in WORD:
+        progress("Opening in Microsoft Word")
+        problem = with_office("Word", word_resave, path, target, helper)
+        if not problem:
+            return []
+        if suffix in OLD_FORMATS:
+            raise ConvertError(f"Microsoft Word could not open this file. {problem}")
+    from markdown_it import MarkdownIt
+    from . import docx_writer
+    doc = converter.convert(path, "files", progress)
+    progress("Making the Word file")
+    if suffix in (".txt", ".log"):               # plain text keeps its lines
+        soup = clean("".join(f"<p>{html_lib.escape(line)}</p>" for line in converter.decode(path.read_bytes(), converter.Document("files")).splitlines()))
+    else:
+        soup = clean(MarkdownIt("commonmark", {"html": True}).enable(["table", "strikethrough"]).render(doc.markdown))
+    notes = docx_writer.write(soup, {f"files/{name}": data for name, data in doc.images.items()}, target, path.stem)
+    simple = ["The text can be edited, but the layout is simpler than in the original."] if suffix in (".pdf", ".pptx") else []
+    return simple + doc.warnings + notes
 
 
 # ---- Excel

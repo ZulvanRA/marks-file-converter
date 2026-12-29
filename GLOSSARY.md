@@ -21,8 +21,12 @@ One attempt to turn an **Original** into its **Target**. It ends as done, failed
 _Avoid_: Import, job, task
 
 **Target**:
-The type a **Conversion** makes: Markdown, PDF, Excel or Page Images. Only Markdown makes a **Mark**.
+The type a **Conversion** makes: Markdown, PDF, Word, Excel or Page Images. Only Markdown makes a **Mark**.
 _Avoid_: Output format, export type
+
+**Compressed Copy**:
+A smaller file of the same type as an **Original**, kept only when the user saves it. It is always a new file.
+_Avoid_: Optimized file, reduced version
 
 **Highlight**:
 A piece of text or one code that the user marks in a picture to copy it. It is never stored.

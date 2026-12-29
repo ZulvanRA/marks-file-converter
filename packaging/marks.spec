@@ -9,7 +9,7 @@ binaries, hidden = [], ["clr", "win32timezone"]
 for package in ("rapidocr", "pymupdf4llm", "pymupdf"):
     d, b, h = collect_all(package)
     datas += d; binaries += b; hidden += h
-datas += collect_data_files("mammoth") + collect_data_files("pptx")
+datas += collect_data_files("mammoth") + collect_data_files("docx") + collect_data_files("pptx")
 a = Analysis([str(root / "packaging/start.py")], pathex=[str(root)], datas=datas, binaries=binaries, hiddenimports=hidden,
              excludes=["tkinter", "matplotlib", "IPython", "pytest", "pandas", "torch"])
 pyz = PYZ(a.pure)

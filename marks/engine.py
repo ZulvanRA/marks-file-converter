@@ -16,7 +16,7 @@ class Stopped(Exception):
 
 def worker(connection):
     """Runs in the second process."""
-    from . import converter, scan, targets
+    from . import compress, converter, scan, targets
     while True:
         try:
             path, target, out = connection.recv()
@@ -29,6 +29,8 @@ def worker(connection):
                 connection.send(("done", notes))
             elif target == "scan":
                 connection.send(("done", scan.scan(path, say)))
+            elif target == "compress":
+                connection.send(("done", compress.compress(path[0], path[1], out, say)))
             elif target == "markdown":
                 doc = converter.convert(path, ASSETS, say)
                 connection.send(("done", (doc.markdown, doc.images, doc.reviews)))
@@ -48,12 +50,12 @@ class Engine:
 
     def run(self, path, target, out=None, progress=lambda text: None, stopping=lambda: False):
         """The result of the worker. For the target "combine", `path` is a list of
-        (path, name). Raises LibraryError, or Stopped."""
+        (path, name), and for "compress" it is (path, level). Raises LibraryError, or Stopped."""
         with self.lock:
             if self.timer:
                 self.timer.cancel()
             try:
-                return self._run((path if target == "combine" else str(path), target, out and str(out)), progress, stopping)
+                return self._run((path if target in ("combine", "compress") else str(path), target, out and str(out)), progress, stopping)
             finally:
                 self.timer = threading.Timer(IDLE_SECONDS, self._idle)
                 self.timer.daemon = True

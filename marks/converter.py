@@ -528,6 +528,21 @@ def prepare_pdf_box(box, page, doc, scanned=False):
             span["text"] = text
 
 
+def missed_pictures(page, seen):
+    """Pictures on the page that the layout engine passed over. `seen` holds the areas
+    of everything it did find: a picture behind text is only a background."""
+    import pymupdf
+    found, whole = [], abs(page.rect)
+    for info in page.get_image_info():
+        area = pymupdf.Rect(info["bbox"]) & page.rect
+        if area.is_empty or not 0.02 * whole < abs(area) < 0.9 * whole:
+            continue
+        if any(abs(area & box) > 0.3 * abs(area) for box in [*seen, *found]):
+            continue
+        found.append(area)
+    return found
+
+
 def convert_pdf(path, doc, data=None):
     import pymupdf
     from pymupdf4llm.helpers.document_layout import parse_document
@@ -544,8 +559,10 @@ def convert_pdf(path, doc, data=None):
         reader = PageReader(doc, pdf.page_count)
         layout = parse_document(pdf, embed_images=True, use_ocr=OCRMode.FORCE_KEEP_OLD,
                                 ocr_function=reader, ocr_dpi=200)
+        seen = {}
         for page_layout in layout.pages:
             page = pdf[page_layout.page_number - 1]
+            seen[page_layout.page_number] = [pymupdf.Rect(b.x0, b.y0, b.x1, b.y1) for b in page_layout.boxes]
             for box in page_layout.boxes:
                 prepare_pdf_box(box, page, doc, page_layout.page_number in reader.pages)
         chunks = layout.to_markdown(embed_images=True, page_chunks=True)
@@ -569,6 +586,11 @@ def convert_pdf(path, doc, data=None):
                 url = doc.add_image(page.get_pixmap(dpi=fit_dpi(page, 150, 2000), alpha=False)
                                     .tobytes("jpg", jpg_quality=80), "jpg")
                 text = f"{text.strip()}\n\n![Page {number} (scan)]({url})"
+            else:
+                for area in missed_pictures(page, seen.get(number, [])):
+                    pixels = page.get_pixmap(clip=area, dpi=fit_dpi(page, 150, 2000), alpha=False)
+                    if not pixels.is_unicolor:
+                        text = f"{text.strip()}\n\n![]({doc.add_image(pixels.tobytes('png'), 'png')})"
             if sum((want - letter_count(text)).values()) > max(5, 0.03 * sum(want.values())):
                 doc.warn(f"Some text on page {number} may be missing.", number)
             if pdf.page_count > 1:

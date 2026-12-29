@@ -17,6 +17,7 @@ from wsgiref.simple_server import WSGIRequestHandler, WSGIServer, make_server
 import bottle
 
 from . import __version__
+from .compress import KINDS, LEVELS
 from .conversions import Conversions
 from .engine import Engine, Stopped
 from .export import export
@@ -61,6 +62,7 @@ class Service:
         self.library = Library(self.settings.values["library"] or Path.home() / "Marks", DOCUMENTS)
         self.previews, self.preview_turn = Previews(Path(data) / "previews"), 0
         self.scans, self.scan_turn = OrderedDict(), 0                 # pictures on show in Image to text
+        self.shrinks, self.shrink_turn = OrderedDict(), 0             # files on show in Compress
         self.conversions = Conversions(lambda: self.library, Path(data) / "incoming")
         self.pages, self.page_lock = OrderedDict(), threading.Lock()
         self.app = self._routes()
@@ -249,6 +251,60 @@ class Service:
             return self.conversions.add(file.raw_filename, file.file, request.forms.getunicode("folder") or "",
                                         request.forms.target or "markdown")
 
+        @api("POST", "/api/compress")
+        def compress(body):
+            """Take in a file for Compress: one that is sent, or that Marks can already see."""
+            upload = request.files.get("file")
+            if upload:
+                return self._shrink(upload.raw_filename, upload.file, "")
+            path = self._file(body["root"], body["path"])
+            folder = self.library.id(path.parent) if not body["root"] and path.parent != self.library.root else ""
+            with open(path, "rb") as stream:
+                return self._shrink(path.name, stream, folder)
+
+        @api("POST", "/api/compress/run")
+        def compress_run(body):
+            """How small the file gets at this level."""
+            return self._shrunk(body["key"], body["level"])
+
+        @api("POST", "/api/compress/save")
+        def compress_save(body):
+            """Keep the smaller file: in the Library, or where the user says."""
+            item = self._shrink_item(body["key"])
+            done = item["done"].get(body["level"])
+            if not done or not done["file"]:
+                raise LibraryError("There is no smaller file to save.")
+            made = Path(done["file"])
+            name = f"{Path(item['name']).stem} compressed"
+            if body["where"] == "library":
+                copy = made.with_name(f"copy-{secrets.token_hex(4)}{made.suffix}")
+                shutil.copyfile(made, copy)
+                return {"id": self.library.add_files(item["folder"], name, [copy])}
+            target = self.native.save_file(name + made.suffix, made.suffix[1:]) if self.native else None
+            if not target:
+                return {"saved": None}
+            try:
+                shutil.copyfile(made, target)
+            except OSError as e:
+                raise LibraryError(f"The file could not be saved: {e.strerror or e}") from e
+            return {"saved": str(target)}
+
+        @app.get("/compress/<key>/<which>")
+        def compressed(key, which):
+            """A picture before or after, or one page of a PDF."""
+            try:
+                item = self.shrinks[key]
+                file = item["file"] if which == "original" else Path(item["done"][which]["file"])
+                if file.suffix == ".pdf":
+                    data, kind = self._page(file, max(int(request.query.n or 1), 1), 1500), "image/png"
+                else:
+                    data, kind = file.read_bytes(), mimetypes.guess_type(file.name)[0]
+            except (KeyError, TypeError, ValueError, IndexError, OSError):
+                raise bottle.HTTPResponse("Not found", 404)
+            response.content_type = kind
+            response.set_header("Cache-Control", "private, max-age=600")
+            return data
+
         @api("POST", "/api/combine")
         def combine(body):
             """Several files in one PDF. `order` says what comes when: the number of an
@@ -429,6 +485,48 @@ class Service:
         while len(self.scans) > 3:
             self.scans.popitem(last=False)
         return {"key": key, "name": Path(name).name, **found}
+
+    def _shrink_item(self, key):
+        if key not in self.shrinks:
+            raise LibraryError("Add the file again to compress it.")
+        return self.shrinks[key]
+
+    def _shrink(self, name, stream, folder):
+        name, key = Path(name.replace("\\", "/")).name, secrets.token_hex(8)
+        kind = Path(name).suffix.lower()
+        if kind not in KINDS:
+            raise LibraryError("Marks compresses PDF, JPG, PNG, WebP and BMP files.")
+        place = self.previews.folder / f"compress-{key}"
+        place.mkdir(parents=True)
+        file = place / f"original{kind}"
+        with open(file, "wb") as out:
+            shutil.copyfileobj(stream, out, 1 << 20)
+        pages = []
+        if kind == ".pdf":
+            shown = self._pages(key, file)
+            if shown["kind"] != "pages":
+                shutil.rmtree(place, ignore_errors=True)
+                raise LibraryError(shown["message"])
+            pages = shown["pages"]
+        self.shrinks[key] = {"name": name, "file": file, "folder": folder, "done": {}}
+        while len(self.shrinks) > 2:
+            shutil.rmtree(self.shrinks.popitem(last=False)[1]["file"].parent, ignore_errors=True)
+        return {"key": key, "name": name, "size": file.stat().st_size, "pages": pages}
+
+    def _shrunk(self, key, level):
+        if level not in LEVELS:
+            raise ValueError(level)
+        item = self._shrink_item(key)
+        self.shrink_turn += 1                      # a newer choice replaces one that is still running
+        turn = self.shrink_turn
+        if level not in item["done"]:
+            try:
+                item["done"][level] = self.previews.engine.run((str(item["file"]), level), "compress", item["file"].parent,
+                                                               stopping=lambda: turn != self.shrink_turn)
+            except Stopped:
+                raise LibraryError("Another choice was made.")
+        found = item["done"][level]
+        return {"before": found["before"], "after": found["after"], "smaller": bool(found["file"])}
 
     def _view(self, file, original=False):
         kind = file.suffix.lower()

@@ -7,8 +7,8 @@ import { Kbd } from '@/components/ui/kbd-clean'
 import { Tooltip } from '@/components/ui/tooltip-clean'
 import { TreeView, type TreeNode } from '@/components/ui/tree-view-clean'
 import { useActions, viewOf } from './actions'
-import { TARGET_NAMES, type Target } from './api'
-import { iconType, toolName } from './Home'
+import { TARGET_NAMES } from './api'
+import { iconType, MAIN, toolName } from './Home'
 import { Mascot, TypeIcon } from './Mascot'
 
 export function Sidebar() {
@@ -16,9 +16,10 @@ export function Sidebar() {
   const wide = state.settings.sidebar
   const adding = `Add files as ${TARGET_NAMES[state.settings.target]}`
   const types: DropdownMenuItem[] = [
-    ...(Object.keys(TARGET_NAMES) as Target[]).map((t) => ({
+    ...([...MAIN, 'images'] as const).map((t) => ({
       label: toolName(t), logo: <TypeIcon type={iconType(t)} size={18} />, checked: state.settings.target === t, onSelect: () => set({ target: t }) })),
-    { label: toolName('scan'), logo: <TypeIcon type="scan" size={18} />, divider: true, onSelect: () => go({ name: 'scan' }) },
+    ...(['scan', 'compress'] as const).map((t, i) => ({
+      label: toolName(t), logo: <TypeIcon type={t} size={18} />, divider: !i, onSelect: () => go({ name: t }) })),
   ]
 
   const items = useMemo(() => {
@@ -75,7 +76,7 @@ export function Sidebar() {
       </div>
       <nav aria-label="Main">
         {link('Search', <Search size={16} />, search, false, <Kbd keys={['Ctrl', 'K']} platform="other" />)}
-        {link('Home', <House size={16} />, () => go({ name: 'home' }), view.name === 'home' || view.name === 'scan')}
+        {link('Home', <House size={16} />, () => go({ name: 'home' }), view.name === 'home' || view.name === 'scan' || view.name === 'compress')}
         {link('Favorites', <Star size={16} />, () => go({ name: 'favorites' }), view.name === 'favorites')}
         {link('Library', <LibraryBig size={16} />, () => go({ name: 'folder', folder: '' }), view.name === 'folder' && !view.folder)}
         {link('Open a folder', <FolderOpen size={16} />, viewFolder, !wide && !!outside)}

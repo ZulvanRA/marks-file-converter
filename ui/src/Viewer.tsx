@@ -4,6 +4,8 @@ import { Button } from '@/components/ui/button-clean'
 import { DropdownMenu, type DropdownMenuItem } from '@/components/ui/dropdown-menu-clean'
 import { IconButton } from '@/components/ui/icon-button-clean'
 import { useActions } from './actions'
+import { canCompress } from './Compress'
+import { iconType } from './Home'
 import { errorText, get, post, TARGET_NAMES, type Mark, type Shown, type Target } from './api'
 import { Markdown } from './Markdown'
 import { Mascot, toneOf, TypeIcon } from './Mascot'
@@ -63,10 +65,12 @@ export function Original({ mark, pane }: { mark: Mark; pane: RefObject<HTMLDivEl
 
 /** Menu entries that turn a document into the types it can become. */
 export function useTargets() {
-  const { state, convert } = useActions()
-  return (root: string, path: string, type: string): DropdownMenuItem[] =>
-    (Object.keys(TARGET_NAMES) as Target[]).filter((t) => state.targets[t].includes(`.${type}`))
-      .map((t) => ({ label: `Turn into ${TARGET_NAMES[t]}`, logo: <TypeIcon type={t === 'markdown' ? 'md' : t} size={18} />, onSelect: () => convert(root, path, t) }))
+  const { state, convert, compress } = useActions()
+  return (root: string, path: string, type: string): DropdownMenuItem[] => [
+    ...(Object.keys(TARGET_NAMES) as Target[]).filter((t) => state.targets[t].includes(`.${type}`))
+      .map((t) => ({ label: `Turn into ${TARGET_NAMES[t]}`, logo: <TypeIcon type={iconType(t)} size={18} />, onSelect: () => convert(root, path, t) })),
+    ...(canCompress(path) ? [{ label: 'Compress', logo: <TypeIcon type="compress" size={18} />, divider: true, onSelect: () => compress(root, path) }] : []),
+  ]
 }
 
 /** A document that is not a Mark: in the Library, or in a folder the user looks into. */

@@ -12,7 +12,7 @@ export type Conversion = {
   parts: number
   status: 'queued' | 'converting' | 'done' | 'duplicate' | 'failed' | 'stopped'
 }
-export type Target = 'markdown' | 'pdf' | 'excel' | 'images'
+export type Target = 'markdown' | 'pdf' | 'word' | 'excel' | 'images'
 export type Theme = 'system' | 'light' | 'dark'
 export type TextSize = 'small' | 'medium' | 'large'
 export type AppState = {
@@ -91,6 +91,17 @@ export const scan = ({ file, root, path }: { file?: File; root?: string; path?: 
   return request<Scanned>('/api/scan', { method: 'POST', body: form })
 }
 
+/** A file in Compress. `pages` has the sizes of the pages of a PDF. */
+export type Bulky = { key: string; name: string; size: number; pages: [number, number][] }
+export type Level = 'small' | 'balanced' | 'best'
+export type Shrunk = { before: number; after: number; smaller: boolean }
+export const openCompress = ({ file, root, path }: { file?: File; root?: string; path?: string }) => {
+  if (!file) return post<Bulky>('/api/compress', { root, path })
+  const form = new FormData()
+  form.append('file', file, file.name || 'picture.png')
+  return request<Bulky>('/api/compress', { method: 'POST', body: form })
+}
+
 export const folderUrl = (path: string) => path.split('/').map(encodeURIComponent).join('/')
 export const errorText = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong. Try again.')
 export const isActive = (c: Conversion) => c.status === 'queued' || c.status === 'converting'
@@ -129,7 +140,7 @@ export async function droppedFiles(data: DataTransfer): Promise<File[]> {
   return out
 }
 
-export const TARGET_NAMES: Record<Target, string> = { markdown: 'Markdown', pdf: 'PDF', excel: 'Excel', images: 'page images' }
+export const TARGET_NAMES: Record<Target, string> = { markdown: 'Markdown', pdf: 'PDF', word: 'Word', excel: 'Excel', images: 'page images' }
 
 export function fileSize(bytes: number) {
   if (bytes < 1000) return `${bytes} B`
