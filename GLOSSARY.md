@@ -12,12 +12,16 @@ _Avoid_: Workspace, vault, database
 One converted document in the **Library**: its Markdown text and pictures, together with where they came from. Marks (plural, capitalised) is also the name of the app.
 _Avoid_: Note, output, result
 
+**Document**:
+Anything the **Library** lists: a **Mark**, or a file of another type such as a PDF or picture.
+_Avoid_: Item, entry
+
 **Original**:
 The document a **Mark** was made from, exactly as the user supplied it. Marks never changes an Original.
 _Avoid_: Source, input, attachment
 
 **Conversion**:
-One attempt to turn an **Original** into its **Target**. It ends as done, failed, or stopped.
+One attempt to turn an **Original** into its **Target**. It ends as done, failed, stopped, or duplicate: the Library already has a **Mark** of the same file.
 _Avoid_: Import, job, task
 
 **Target**:
@@ -37,8 +41,8 @@ A folder outside the **Library** that the user looks into. Marks shows its docum
 _Avoid_: Import, watched folder, workspace
 
 **Correction**:
-A change the user makes to the text of a **Mark** after its **Conversion**.
-_Avoid_: Edit, revision
+A change the user makes to the text of a **Mark** after its **Conversion**. The button that starts one says Edit.
+_Avoid_: Revision, change
 
 **Earlier Version**:
 The text and pictures a **Mark** had before a new **Conversion** or a restored version replaced them.

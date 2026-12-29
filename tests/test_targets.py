@@ -70,7 +70,7 @@ def test_photo(tmp_path):
 
 @pytest.mark.parametrize("name,words", [("word.docx", "Laporan Tahunan"), ("excel.xlsx", "Kopi | Susu"), ("slide.pptx", "Judul Slide")])
 def test_office_files_without_office(made, tmp_path, monkeypatch, name, words):
-    monkeypatch.setattr(targets, "with_office", lambda *a: "It may not be installed.")
+    monkeypatch.setattr(targets, "with_office", lambda *a: ("It may not be installed.", []))
     notes = targets.make(made / name, "pdf", tmp_path)
     assert words in text_of(tmp_path / "result.pdf") and "layout is simpler" in notes[0]
 

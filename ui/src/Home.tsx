@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button-clean'
 import { DropdownMenu } from '@/components/ui/dropdown-menu-clean'
 import { Kbd } from '@/components/ui/kbd-clean'
 import { SegmentedControl } from '@/components/ui/segmented-control-clean'
-import { useActions } from './actions'
+import { toolOf, useActions } from './actions'
 import { Compress, CompressHero } from './Compress'
 import { isActive, TARGET_NAMES, type Target } from './api'
 import { Mascot, toneOf, TypeIcon } from './Mascot'
@@ -44,7 +44,7 @@ export function Home({ dragging, pickFolder, picture, setPicture, choosePicture,
   const wrong = failed && failed.id === bulky?.id ? failed.problem : ''
   if (view.name === 'compress' && bulky && !wrong)
     return <Compress key={bulky.id} picture={bulky} choose={chooseBulky} close={() => setBulky(null)} fail={(problem) => setFailed({ id: bulky.id, problem })} />
-  const tool: Tool = view.name === 'scan' || view.name === 'compress' ? view.name : target
+  const tool: Tool = toolOf(view) ?? target
   const other = MORE.find((t) => t === tool)
   const choose = (tool: Tool) => {
     if (tool === 'scan' || tool === 'compress') return go({ name: tool })

@@ -7,7 +7,7 @@ import { Tooltip } from '@/components/ui/tooltip-clean'
 import { useActions } from './actions'
 import { canCompress } from './Compress'
 import { iconType } from './Home'
-import { errorText, get, post, TARGET_NAMES, type Mark, type PageHit, type Shown, type Target, type TextSize } from './api'
+import { errorText, get, post, TARGET_NAMES, withoutPages, type Mark, type PageHit, type Shown, type Target, type TextSize } from './api'
 import { FindBar, usePageFind, useQuery, useTextFind } from './FindBar'
 import { Markdown } from './Markdown'
 import { Mascot, toneOf, TypeIcon } from './Mascot'
@@ -154,7 +154,7 @@ export function FileView({ root, path, find }: { root: string; path: string; fin
       <div className="reader-body">
         {!shown ? (/^(xls|csv|tsv|ods|txt|log|html?|xhtml|epub|ipynb|json|xml|ya?ml)/.test(type) ? <WaitingText /> : <Waiting type={type} />) : shown.kind === 'pages' ? <Pages shown={shown} pane={pages} label={file} hits={inPages.hits} at={inPages.at - 1} /> : shown.kind === 'markdown' ? (
           <div className="article" ref={scroller} data-size={state.settings.textSize} tabIndex={0} role="region" aria-label={file}>
-            <Markdown text={shown.text.replace(/^<!-- page \d+ -->\n*/gm, '')} base={shown.base} onDrawn={onDrawn} find={words.search ?? ''} />
+            <Markdown text={withoutPages(shown.text)} base={shown.base} onDrawn={onDrawn} find={words.search ?? ''} />
           </div>
         ) : (
           <div className="original-none"><Mascot size={84} mood={shown.message ? 'sad' : 'idle'} tone={toneOf(type)} />

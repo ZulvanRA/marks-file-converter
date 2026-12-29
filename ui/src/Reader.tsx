@@ -9,7 +9,7 @@ import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/componen
 import { SegmentedControl } from '@/components/ui/segmented-control-clean'
 import { Tooltip } from '@/components/ui/tooltip-clean'
 import { useActions } from './actions'
-import { ApiError, errorText, folderUrl, get, plural, post, tellUnsaved, type Mark } from './api'
+import { ApiError, errorText, folderUrl, get, plural, post, tellUnsaved, withoutPages, type Mark } from './api'
 import { FindBar, useQuery, useTextFind } from './FindBar'
 import { Markdown } from './Markdown'
 import { Mascot } from './Mascot'
@@ -19,7 +19,6 @@ import { useToast } from './Toasts'
 
 type Mode = 'read' | 'compare' | 'edit'
 type Heading = { level: number; text: string; el: HTMLElement }
-const WITHOUT_PAGES = /^<!-- page \d+ -->\n*/gm
 
 export function Reader({ id, find }: { id: string; find?: string }) {
   const { state, go, ask, refresh, favorite, guard } = useActions()
@@ -151,7 +150,7 @@ export function Reader({ id, find }: { id: string; find?: string }) {
     }
   }
   // ---- getting it out
-  const clean = useMemo(() => (mark ? mark.text.replace(WITHOUT_PAGES, '') : ''), [mark])
+  const clean = useMemo(() => (mark ? withoutPages(mark.text) : ''), [mark])
   const base = mark?.folder ? `/files/${folderUrl(mark.folder)}/` : '/files/'
   const size = useMemo(() => ({ words: clean.split(/\s+/).filter(Boolean).length, tokens: Math.ceil(clean.length / 4) }), [clean])
   const copy = async () => {

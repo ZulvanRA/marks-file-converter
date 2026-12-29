@@ -3,9 +3,8 @@ import io
 from pathlib import Path
 
 from . import converter
-from .converter import ConvertError, PageReader
+from .converter import PICTURES, ConvertError, PageReader
 
-PICTURES = (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff")
 SHOWN = {"PNG": "image/png", "JPEG": "image/jpeg", "WEBP": "image/webp"}        # a browser shows these as they are
 
 

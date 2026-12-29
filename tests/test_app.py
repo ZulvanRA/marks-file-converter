@@ -487,3 +487,61 @@ def test_unsaved_text_is_known_to_the_window(site):
     assert site.service.unsaved
     site("/", raw=True)
     assert not site.service.unsaved
+
+
+# ---- safety and small things
+
+
+def policy(site, path):
+    with urllib.request.urlopen(urllib.request.Request(site.base + path, headers={"Cookie": f"marks={site.service.token}"})) as r:
+        return r.headers.get_all("Content-Security-Policy")
+
+
+def test_pictures_have_the_strict_policy(site):
+    add(site.service.library, "Pic")
+    assert policy(site, "/files/Pic_files/image-1.png") == [server.PICTURE_POLICY] and "sandbox" in server.PICTURE_POLICY
+    assert "sandbox" not in policy(site, "/api/state")[0]
+
+
+def test_only_documents_open_outside(site, monkeypatch):
+    opened = []
+    monkeypatch.setattr(server.os, "startfile", lambda file: opened.append(file.name), raising=False)
+    mark = add(site.service.library, "Good")
+    assert site("/api/open", {"what": "original", "id": mark})[0] == 200 and opened == ["original.txt"]
+    folder = site.service.library.root / "Good_files"
+    (folder / "evil.bat").write_text("x")
+    details = json.loads((folder / "mark.json").read_text("utf-8"))
+    (folder / "mark.json").write_text(json.dumps({**details, "original": "evil.bat"}), "utf-8")
+    status, answer = site("/api/open", {"what": "original", "id": mark})
+    assert status == 400 and b"only documents" in answer and opened == ["original.txt"]
+
+
+def test_each_library_keeps_its_lists(site, tmp_path):
+    (site.service.library.root / "a.pdf").write_bytes(b"x")
+    site("/api/mark/favorite", {"id": "a.pdf", "value": True})
+    site("/api/mark/opened", {"id": "a.pdf"})
+    first, other = site.service.library.root, tmp_path / "other"
+    other.mkdir()
+
+    def choose(folder):
+        site.service.native.choose_folder = lambda start: str(folder)
+        changed = site("/api/library/choose", {})[1]["changed"]
+        values = site.service.settings.values
+        return changed, values["favorites"], [r[0] for r in values["recent"]]
+    assert choose(first) == (False, ["a.pdf"], ["a.pdf"])
+    assert choose(other) == (True, [], [])
+    assert choose(first) == (True, ["a.pdf"], ["a.pdf"])
+    first.rename(tmp_path / "moved")
+    assert choose(tmp_path / "moved") == (True, ["a.pdf"], ["a.pdf"])
+
+
+def test_compress_does_not_hold_up_the_rest(site, tmp_path):
+    from PIL import Image
+    (site.service.library.root / "t.csv").write_text("a,b\n1,2\n")
+    with site.service.shrink_engine.lock, site.service.scan_engine.lock:
+        assert "| 1" in site("/api/view?path=t.csv")[1]["text"]
+    Image.effect_noise((900, 900), 80).convert("RGB").save(tmp_path / "n.png")
+    item = site("/api/compress", **form(file=("n.png", (tmp_path / "n.png").read_bytes())))[1]
+    place = site.service.shrinks[item["key"]]["file"].parent
+    assert site("/api/compress/close", {"key": item["key"]})[0] == 200 and not place.exists()
+    assert site("/api/compress/run", {"key": item["key"], "level": "small"})[0] == 400

@@ -51,7 +51,7 @@ export function Compress({ picture, choose, close, fail }: { picture: Picture; c
     return () => { live = false }
   }, [picture]) // eslint-disable-line react-hooks/exhaustive-deps
   if (!file) return <div className="nothing" role="status"><Mascot size={112} mood="working" tone="teal" /><h2>Opening the file</h2></div>
-  return <Compare file={file} choose={choose} close={close} />
+  return <Compare file={file} choose={choose} close={() => { memory.file = undefined; void post('/api/compress/close', { key: file.key }).catch(() => {}); close() }} />
 }
 
 function Compare({ file, choose, close }: { file: Bulky; choose: () => void; close: () => void }) {

@@ -17,7 +17,7 @@ from wsgiref.simple_server import WSGIRequestHandler, WSGIServer, make_server
 
 import bottle
 
-from . import __version__
+from . import __version__, links
 from .compress import KINDS, LEVELS
 from .conversions import Conversions
 from .converter import pictures_beside
@@ -32,8 +32,9 @@ UI = Path(__file__).parent / "ui"
 PICTURES = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".svg"}
 CLOUD = ("onedrive", "dropbox", "google drive", "googledrive", "icloud", "box sync", "nextcloud", "owncloud", "pcloud", "proton drive")
 CLOUD_NAMES = {"my drive", "drive saya", "shared drives", "drive bersama", "box", "mega", "megasync", "sync", "syncthing"}    # the whole name
+PICTURE_POLICY = "default-src 'none'; style-src 'unsafe-inline'; sandbox"            # a picture may never run scripts
 DEFAULTS = {"library": "", "theme": "system", "textSize": "medium", "recent": [], "favorites": [],
-            "folders": [], "sidebar": True, "target": "markdown", "scanFields": "separate", "window": "borderless"}
+            "folders": [], "sidebar": True, "target": "markdown", "scanFields": "separate", "window": "borderless", "places": {}}
 
 
 class Settings:
@@ -69,8 +70,9 @@ class Service:
         self.unsaved = False                      # whether the window holds text that is not saved
         self.settings.update(recent=recents(self.settings.values["recent"]))
         self.previews, self.preview_turn = Previews(Path(data) / "previews"), 0
-        self.scans, self.scan_turn = OrderedDict(), 0                 # pictures on show in Image to text
-        self.shrinks, self.shrink_turn = OrderedDict(), 0             # files on show in Compress
+        # Image to text and Compress each have their own process, so that none waits for another.
+        self.scans, self.scan_turn, self.scan_engine = OrderedDict(), 0, Engine()             # pictures on show
+        self.shrinks, self.shrink_turn, self.shrink_engine = OrderedDict(), 0, Engine()       # files on show
         self.conversions = Conversions(lambda: self.library, Path(data) / "incoming", self._remember)
         self.index = Index(Path(data) / "search", lambda: self.library.documents())
         self.pages, self.page_lock = OrderedDict(), threading.Lock()
@@ -78,6 +80,8 @@ class Service:
 
     def close(self):
         self.conversions.close()
+        self.scan_engine.close()
+        self.shrink_engine.close()
         self.previews.close()
         self.index.close()
 
@@ -108,10 +112,11 @@ class Service:
         def headers():
             response.set_header("X-Content-Type-Options", "nosniff")
             response.set_header("Referrer-Policy", "no-referrer")
-            response.set_header("Content-Security-Policy", (
-                "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; "
-                "img-src 'self' data: blob:; connect-src 'self'; base-uri 'none'; form-action 'none'; "
-                "frame-ancestors 'none'"))
+            if "Content-Security-Policy" not in response.headers:       # a picture has a stricter one
+                response.set_header("Content-Security-Policy", (
+                    "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; "
+                    "img-src 'self' data: blob:; connect-src 'self'; base-uri 'none'; form-action 'none'; "
+                    "frame-ancestors 'none'"))
 
         def api(method, path):
             def wrap(function):
@@ -141,7 +146,7 @@ class Service:
         def served(file, **kwargs):
             """A file from the Library; a picture may never run scripts."""
             answer = bottle.static_file(file.name, root=str(file.parent), **kwargs)
-            answer.set_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox")
+            answer.set_header("Content-Security-Policy", PICTURE_POLICY)
             answer.set_header("X-Content-Type-Options", "nosniff")
             answer.set_header("Cache-Control", "no-cache")
             return answer
@@ -177,7 +182,7 @@ class Service:
             if data is None:
                 raise bottle.HTTPResponse("Not found", 404)
             response.content_type = mimetypes.guess_type(name)[0] or "application/octet-stream"
-            response.set_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox")
+            response.set_header("Content-Security-Policy", PICTURE_POLICY)
             return data
 
         @app.get("/scan/<key>")
@@ -331,6 +336,15 @@ class Service:
             except OSError as e:
                 raise LibraryError(f"The file could not be saved: {e.strerror or e}") from e
             return {"saved": str(target)}
+
+        @api("POST", "/api/compress/close")
+        def compress_close(body):
+            """The user is done with this file, so nothing more is worked out for it."""
+            item = self.shrinks.pop(body["key"], None)
+            if item:
+                self.shrink_turn += 1
+                with self.shrink_engine.lock, self.page_lock:             # until it has stopped
+                    shutil.rmtree(item["file"].parent, ignore_errors=True)
 
         @app.get("/compress/<key>/<which>")
         def compressed(key, which):
@@ -492,10 +506,18 @@ class Service:
                 raise LibraryError("Wait until all files are converted, then change the folder.")
             start = self.library.root if self.library.present else Path.home()
             folder = self.native.choose_folder(str(start)) if self.native else None
-            if folder:
-                self.library = Library(folder, DOCUMENTS)
-                self.settings.update(library=str(self.library.root), recent=[], favorites=[])
-            return {"changed": bool(folder)}
+            if not folder or Path(folder).resolve() == self.library.root:
+                return {"changed": False}
+            values, old = self.settings.values, str(self.library.root)
+            here = {k: values[k] for k in ("recent", "favorites")}
+            kept = {**values["places"], old: here}
+            # A Library that was moved keeps its lists. Another one gets those it had before.
+            moved = not self.library.present
+            self.library = Library(folder, DOCUMENTS)
+            new = str(self.library.root)
+            self.settings.update(library=new, places={k: v for k, v in kept.items() if k != new},
+                                 **(kept.get(new) or (here if moved else {"recent": [], "favorites": []})))
+            return {"changed": True}
 
         @api("POST", "/api/open")
         def open_(body):
@@ -507,7 +529,10 @@ class Service:
             elif body["what"] == "library":
                 os.startfile(self.library.root)
             elif body["what"] == "original":
-                os.startfile(self.library.original(body["id"]))
+                file = self.library.original(body["id"])
+                if file.suffix.lower() not in DOCUMENTS:      # a Library from someone else may hold a program
+                    raise LibraryError("Marks opens only documents and pictures. This original is another type of file.")
+                os.startfile(file)
             elif body["what"] == "file":
                 os.startfile(self._file(body["root"], body["path"]))
             elif body["what"] == "folder":
@@ -562,7 +587,7 @@ class Service:
         try:
             with open(file, "wb") as out:
                 shutil.copyfileobj(stream, out, 1 << 20)
-            found = self.previews.engine.run(file, "scan", stopping=lambda: turn != self.scan_turn)
+            found = self.scan_engine.run(file, "scan", stopping=lambda: turn != self.scan_turn)
         except Stopped:
             raise LibraryError("Another picture was opened.")
         finally:
@@ -607,8 +632,8 @@ class Service:
         turn = self.shrink_turn
         if level not in item["done"]:
             try:
-                item["done"][level] = self.previews.engine.run((str(item["file"]), level), "compress", item["file"].parent,
-                                                               stopping=lambda: turn != self.shrink_turn)
+                item["done"][level] = self.shrink_engine.run((str(item["file"]), level), "compress", item["file"].parent,
+                                                             stopping=lambda: turn != self.shrink_turn)
             except Stopped:
                 raise LibraryError("Another choice was made.")
         found = item["done"][level]
@@ -728,7 +753,7 @@ class Previews:
             notes = self.engine.run(file, "pdf", out, stopping=stopping)
         except LibraryError:
             notes = ["failed"]
-        if notes:                                  # made without Office: Markdown shows the same
+        if [n for n in notes if n != links.NOTE]:  # made without Office: Markdown shows the same
             self.failed.add(key)
             return None
         return target

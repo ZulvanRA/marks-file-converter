@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button-clean'
-import { ActionsContext, folderName, useActions, viewOf, type Actions, type Ask, type View } from './actions'
+import { ActionsContext, folderName, toolOf, useActions, viewOf, type Actions, type Ask, type View } from './actions'
 import { droppedFiles, errorText, get, isActive, isHidden, linkPictures, plural, post, TARGET_NAMES, upload, type AppState, type Conversion, type MarkSummary, type Target } from './api'
 import { canCompress, COMPRESSIBLE } from './Compress'
 import { Dialogs } from './Dialogs'
@@ -30,7 +30,8 @@ function Missing() {
   const choose = async () => {
     try {
       const { changed } = await post<{ changed: boolean }>('/api/library/choose')
-      if (changed) { go({ name: 'home' }); await refresh() }
+      if (changed) go({ name: 'home' })
+      await refresh()
     } catch (e) { toast(errorText(e), 'danger') }
   }
   return (
@@ -126,7 +127,7 @@ function Marks() {
   /** Files that are dropped or pasted go to what is on the screen. */
   const receive = useCallback((list: File[]) => {
     const { view, draft } = now.current
-    if (draft || (view.name !== 'scan' && view.name !== 'compress')) return void addRef.current(list)
+    if (draft || !toolOf(view)) return void addRef.current(list)
     if (list.length) (view.name === 'scan' ? readFile : shrinkFile)(list)
   }, [readFile, shrinkFile])
   const add = useCallback(async (list: File[]) => {
@@ -242,7 +243,7 @@ function Marks() {
       <div className="app" data-wide={state.settings.sidebar || undefined}>
         <Sidebar />
         <main>
-          {state.settings.missing ? <Missing /> : view.name === 'home' || view.name === 'scan' || view.name === 'compress' ? <Home dragging={dragging} pickFolder={() => folder.current?.click()}
+          {state.settings.missing ? <Missing /> : view.name === 'home' || toolOf(view) ? <Home dragging={dragging} pickFolder={() => folder.current?.click()}
               picture={picture} setPicture={setPicture} choosePicture={() => pictures.current?.click()}
               bulky={bulky} setBulky={setBulky} chooseBulky={() => heavy.current?.click()} />
             : view.name === 'mark' ? <Reader key={view.id} id={view.id} find={view.find} />
@@ -250,7 +251,7 @@ function Marks() {
             : view.name === 'outside' ? <OutsidePage root={view.root} path={view.path} /> : <ListPage />}
         </main>
       </div>
-      {dragging && !draft && view.name !== 'home' && !(view.name === 'scan' && !picture) && !(view.name === 'compress' && !bulky) && <div className="drop"><Mascot size={140} mood="wide" tone={view.name === 'scan' || view.name === 'compress' ? toneOf(view.name) : toneOf(iconType(target))} /><strong>{view.name === 'scan' ? 'Drop to read the text' : view.name === 'compress' ? 'Drop to make it smaller' : `Drop to turn into ${TARGET_NAMES[target]}${place}`}</strong></div>}
+      {dragging && !draft && view.name !== 'home' && !(view.name === 'scan' && !picture) && !(view.name === 'compress' && !bulky) && <div className="drop"><Mascot size={140} mood="wide" tone={toneOf(toolOf(view) ?? iconType(target))} /><strong>{view.name === 'scan' ? 'Drop to read the text' : view.name === 'compress' ? 'Drop to make it smaller' : `Drop to turn into ${TARGET_NAMES[target]}${place}`}</strong></div>}
       {draft && <Stage draft={draft} change={setDraft} close={() => setDraft(null)} dragging={dragging}
         started={(ids, made) => { ids.forEach((id) => drafts.current.set(id, made)); alone.current = ids[0] ?? null; setDraft(null); void poll() }} />}
       <Tray poll={() => void poll()} edit={(id) => (drafts.current.has(id) ? () => setDraft(drafts.current.get(id)!) : undefined)} />

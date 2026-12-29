@@ -8,15 +8,15 @@ import html as html_lib
 import io
 import re
 import shutil
+import tempfile
 import uuid
 from pathlib import Path
 
-from . import converter
-from .converter import CONVERTERS, MISSING, OLD_FORMATS, ConvertError
+from . import converter, links
+from .converter import CONVERTERS, MISSING, OLD_FORMATS, PICTURES, ConvertError
 from .export import print_pdf, wrap
 from .library import plain_markdown
 
-PICTURES = (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff")
 WORD = (".docx", ".docm", ".doc", ".rtf", ".odt")
 EXCEL = (".xlsx", ".xlsm", ".xls", ".xlsb", ".ods")
 POWERPOINT = (".pptx", ".ppt", ".odp")
@@ -81,7 +81,7 @@ def combine(parts, out, progress=lambda text: None, helper=lambda pid: None):
                     source = (out / "one" / "result.pdf").replace(part)
                 with pymupdf.open(source) as pdf:
                     if pdf.needs_pass:
-                        raise ConvertError("This PDF is locked with a password. Remove the password, then add it again.")
+                        raise ConvertError(converter.LOCKED)
                     if not pdf.page_count:
                         raise ConvertError("This PDF has no pages.")
                     first, deep, last = whole.page_count + 1, int(len(parts) > 1), int(len(parts) > 1)
@@ -124,9 +124,9 @@ def to_pdf(path, target, progress, helper):
     for types, name, run in ((WORD, "Word", word), (EXCEL, "Excel", excel_pdf), (POWERPOINT, "PowerPoint", powerpoint)):
         if suffix in types:
             progress(f"Opening in Microsoft {name}")
-            problem = with_office(name, run, path, target, helper)
+            problem, notes = with_office(name, run, path, target, helper)
             if not problem:
-                return []
+                return notes
             if suffix in OLD_FORMATS:
                 raise ConvertError(f"Microsoft {name} could not open this file. {problem}")
             notes = [f"Made without Microsoft {name}, so the layout is simpler than in the original."]
@@ -143,9 +143,14 @@ def to_pdf(path, target, progress, helper):
     return notes + doc.warnings
 
 
-def markdown_to_html(doc):
+def html_of(doc):
+    """The Markdown of a converted document as a page to go through."""
     from markdown_it import MarkdownIt
-    body = clean(MarkdownIt("commonmark", {"html": True}).enable(["table", "strikethrough"]).render(doc.markdown))
+    return clean(MarkdownIt("commonmark", {"html": True}).enable(["table", "strikethrough"]).render(doc.markdown))
+
+
+def markdown_to_html(doc):
+    body = html_of(doc)
     for picture in body.find_all("img"):
         data = doc.images.get(str(picture.get("src", "")).removeprefix("files/"))
         if data is None:
@@ -202,15 +207,17 @@ def pictures_to_pdf(path):
 # ---- Microsoft Office
 
 def with_office(name, run, path, target, helper):
-    """Returns what went wrong, or None."""
+    """Returns what went wrong, or None, and notes for the user."""
     import pythoncom
     pythoncom.CoInitialize()
     try:
-        run(str(path), str(target), helper)
-        return None if target.is_file() and target.stat().st_size else "It made no file."
+        with tempfile.TemporaryDirectory(dir=target.parent, ignore_cleanup_errors=True) as folder:
+            file, cut = links.without_links(path, Path(folder))
+            run(str(file), str(target), helper)
+        return (None if target.is_file() and target.stat().st_size else "It made no file."), [links.NOTE] * cut
     except pythoncom.com_error as e:
         target.unlink(missing_ok=True)
-        return (e.excepinfo and e.excepinfo[2]) or "It may not be installed."
+        return (e.excepinfo and e.excepinfo[2]) or "It may not be installed.", []
     finally:
         pythoncom.CoUninitialize()
 
@@ -333,19 +340,18 @@ def to_word(path, target, progress, helper):
     suffix = path.suffix.lower()
     if suffix in WORD:
         progress("Opening in Microsoft Word")
-        problem = with_office("Word", word_resave, path, target, helper)
+        problem, notes = with_office("Word", word_resave, path, target, helper)
         if not problem:
-            return []
+            return notes
         if suffix in OLD_FORMATS:
             raise ConvertError(f"Microsoft Word could not open this file. {problem}")
-    from markdown_it import MarkdownIt
     from . import docx_writer
     doc = converter.convert(path, "files", progress)
     progress("Making the Word file")
     if suffix in (".txt", ".log"):               # plain text keeps its lines
         soup = clean("".join(f"<p>{html_lib.escape(line)}</p>" for line in converter.decode(path.read_bytes(), converter.Document("files")).splitlines()))
     else:
-        soup = clean(MarkdownIt("commonmark", {"html": True}).enable(["table", "strikethrough"]).render(doc.markdown))
+        soup = html_of(doc)
     notes = docx_writer.write(soup, {f"files/{name}": data for name, data in doc.images.items()}, target, path.stem)
     simple = ["The text can be edited, but the layout is simpler than in the original."] if suffix in (".pdf", ".pptx") else []
     return list(dict.fromkeys(simple + doc.warnings + notes))
@@ -427,9 +433,9 @@ def separator(column):
 def to_excel(path, target, progress, helper):
     if path.suffix.lower() in (".xls", ".xlsb", ".ods"):
         progress("Opening in Microsoft Excel")
-        problem = with_office("Excel", excel_resave, path, target, helper)
+        problem, notes = with_office("Excel", excel_resave, path, target, helper)
         if not problem:
-            return []
+            return notes
         if path.suffix.lower() in OLD_FORMATS:
             raise ConvertError(f"Microsoft Excel could not open this file. {problem}")
     from openpyxl import Workbook
@@ -440,8 +446,7 @@ def to_excel(path, target, progress, helper):
     progress("Collecting the tables")
     book, notes, names, title = Workbook(), doc.warnings, set(), ""
     book.remove(book.active)
-    from markdown_it import MarkdownIt
-    soup = clean(MarkdownIt("commonmark", {"html": True}).enable("table").render(doc.markdown))
+    soup = html_of(doc)
     for tag in soup.find_all(["h1", "h2", "h3", "h4", "h5", "h6", "table"]):
         if tag.name != "table":
             title = tag.get_text(" ", strip=True)
@@ -504,7 +509,7 @@ def to_images(path, out, progress, helper):
     try:
         with pymupdf.open(source) as pdf:
             if pdf.needs_pass:
-                raise ConvertError("This PDF is locked with a password. Remove the password, then add it again.")
+                raise ConvertError(converter.LOCKED)
             if not pdf.page_count:
                 raise ConvertError("This PDF has no pages.")
             for n, page in enumerate(pdf, 1):

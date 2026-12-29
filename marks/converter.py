@@ -1,4 +1,4 @@
-"""Convert documents to Markdown. Everything runs locally; source files are only read."""
+"""Convert documents to Markdown. Everything runs locally; Originals are only read."""
 import base64
 import binascii
 import copy
@@ -553,7 +553,7 @@ def convert_pdf(path, doc, data=None):
     # OCR writes into its copy of the pages, so checks and pictures use a second one.
     with pymupdf.open(path, stream=data) as pdf, pymupdf.open(path, stream=data) as original:
         if pdf.needs_pass:
-            raise ConvertError("This PDF is locked with a password. Remove the password, then add it again.")
+            raise ConvertError(LOCKED)
         if not pdf.page_count:
             raise ConvertError("This PDF has no pages.")
         reader = PageReader(doc, pdf.page_count)
@@ -975,6 +975,7 @@ def convert_text(path, doc):
     return decode(path.read_bytes(), doc)
 
 
+LOCKED = "This PDF is locked with a password. Remove the password, then add it again."
 MISSING = "Some pictures are not stored with this document, so they are left out."
 # A fenced code block, a Markdown picture, or an <img> tag.
 _PICTURE = re.compile(r"""^(?P<fence>`{3,}|~{3,}).*?(?:^(?P=fence)[^\n]*$|\Z)
@@ -1092,6 +1093,7 @@ def convert_ipynb(path, doc):
 
 # ---------------------------------------------------------------- Files in, files out
 
+PICTURES = (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff")
 CONVERTERS = {
     ".pdf": convert_pdf, ".docx": convert_docx, ".docm": convert_docx, ".pptx": convert_pptx,
     ".xlsx": convert_xlsx, ".xlsm": convert_xlsx, ".xls": convert_xls,
@@ -1099,7 +1101,7 @@ CONVERTERS = {
     ".html": convert_html, ".htm": convert_html, ".xhtml": convert_html, ".epub": convert_epub,
     ".ipynb": convert_ipynb, ".txt": convert_text, ".log": convert_text, ".md": convert_markdown,
     ".markdown": convert_markdown,
-    **dict.fromkeys((".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff"), convert_image),
+    **dict.fromkeys(PICTURES, convert_image),
     ".json": convert_code, ".xml": convert_code, ".yaml": convert_code, ".yml": convert_code,
 }
 OLD_FORMATS = {".doc": ".docx", ".rtf": ".docx", ".odt": ".docx", ".ppt": ".pptx", ".odp": ".pptx",

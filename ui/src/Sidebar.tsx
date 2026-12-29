@@ -6,8 +6,8 @@ import { IconButton } from '@/components/ui/icon-button-clean'
 import { Kbd } from '@/components/ui/kbd-clean'
 import { Tooltip } from '@/components/ui/tooltip-clean'
 import { TreeView, type TreeNode } from '@/components/ui/tree-view-clean'
-import { useActions, viewOf } from './actions'
-import { TARGET_NAMES } from './api'
+import { toolOf, useActions, viewOf } from './actions'
+import { isMark, TARGET_NAMES } from './api'
 import { iconType, MAIN, toolName } from './Home'
 import { Mascot, TypeIcon } from './Mascot'
 
@@ -35,7 +35,7 @@ export function Sidebar() {
       parent(path).push(node)
     }
     for (const m of state.marks)
-      (folders.get(m.folder)?.children ?? root).push({ id: m.id, label: m.name, icon: <TypeIcon type={m.id.endsWith('.md') ? 'md' : m.type} size={17} /> })
+      (folders.get(m.folder)?.children ?? root).push({ id: m.id, label: m.name, icon: <TypeIcon type={isMark(m.id) ? 'md' : m.type} size={17} /> })
     return root
   }, [state.folders, state.marks])
 
@@ -76,7 +76,7 @@ export function Sidebar() {
       </div>
       <nav aria-label="Main">
         {link('Search', <Search size={16} />, search, false, <Kbd keys={['Ctrl', 'K']} platform="other" />)}
-        {link('Home', <House size={16} />, () => go({ name: 'home' }), view.name === 'home' || view.name === 'scan' || view.name === 'compress')}
+        {link('Home', <House size={16} />, () => go({ name: 'home' }), view.name === 'home' || !!toolOf(view))}
         {link('Favorites', <Star size={16} />, () => go({ name: 'favorites' }), view.name === 'favorites')}
         {link('Library', <LibraryBig size={16} />, () => go({ name: 'folder', folder: '' }), view.name === 'folder' && !view.folder)}
         {link('Open a folder', <FolderOpen size={16} />, viewFolder, !wide && !!outside)}

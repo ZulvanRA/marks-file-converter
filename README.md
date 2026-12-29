@@ -38,6 +38,7 @@ Uninstalling Marks leaves this folder alone. Settings are in `%APPDATA%\Marks`, 
 - Compress takes one file at a time. PDFs with a digital signature or a password are refused. PDFs with mostly text hardly get smaller.
 - Excel holds only the tables Marks finds. Amounts such as `Rp 1.250.000` become numbers. A number that can be read in two ways, such as `12.750`, becomes one only if the rest of its column makes it clear, and stays text otherwise.
 - `.doc`, `.ppt` and `.rtf` must be saved as `.docx` or `.pptx` before they can become Markdown.
+- Pictures and data that a document links to on the internet or in other files are not loaded, so that nobody can see that you opened it. They are missing in the PDF, and a note says so.
 - Other PDFs are printed by Microsoft Edge.
 
 - Scanned PDFs have no text to find, select or search. Turn them into Markdown first.
@@ -52,7 +53,7 @@ Uninstalling Marks leaves this folder alone. Settings are in `%APPDATA%\Marks`, 
     .venv\Scripts\python -m marks                 # the app
     .venv\Scripts\python -m marks --serve 8765    # without a window, prints an address
     .venv\Scripts\python -m pytest
-    .\build.ps1                                   # dist\Marks-Setup-1.7.0.exe (needs Inno Setup 6)
+    .\build.ps1                                   # dist\Marks-Setup-<version>.exe (needs Inno Setup 6)
 
 The Satoshi font files are not in git, because their license does not allow passing them on. Download them from fontshare.com and put `Satoshi-Variable.woff2` and `Satoshi-VariableItalic.woff2` in `ui/src/fonts`.
 

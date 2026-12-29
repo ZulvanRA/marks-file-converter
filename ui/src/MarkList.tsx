@@ -3,7 +3,7 @@ import { Button } from '@/components/ui/button-clean'
 import { DropdownMenu } from '@/components/ui/dropdown-menu-clean'
 import { IconButton } from '@/components/ui/icon-button-clean'
 import { folderName, useActions, viewOf } from './actions'
-import { errorText, plural, post, when, type MarkSummary } from './api'
+import { errorText, isMark, plural, post, when, type MarkSummary } from './api'
 import { Mascot, TypeIcon, type Mood } from './Mascot'
 import { useToast } from './Toasts'
 import { useTargets } from './Viewer'
@@ -13,7 +13,7 @@ export function MarkRow({ mark, place }: { mark: MarkSummary; place?: boolean })
   const { go, ask, favorite } = useActions()
   const toast = useToast()
   const targets = useTargets()
-  const text = mark.id.toLowerCase().endsWith('.md')
+  const text = isMark(mark.id)
   return (
     <li className="row">
       <button type="button" className="row-main" onClick={() => go(viewOf(mark.id))}>

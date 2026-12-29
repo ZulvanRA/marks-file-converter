@@ -6,7 +6,7 @@ import { SegmentedControl } from '@/components/ui/segmented-control-clean'
 import { Select } from '@/components/ui/select-clean'
 import { TextField } from '@/components/ui/text-field-clean'
 import { folderName, useActions, viewOf, type Ask, type View } from './actions'
-import { errorText, plural, post, type TextSize, type Theme } from './api'
+import { errorText, isMark, plural, post, type TextSize, type Theme } from './api'
 import { Mascot } from './Mascot'
 import { useToast } from './Toasts'
 
@@ -104,7 +104,7 @@ function Confirm({ ask, close }: { ask: Of<'delete' | 'delete-folder' | 'again'>
   const inside = ask.kind === 'delete-folder' ? state.marks.filter((m) => m.folder === ask.folder || m.folder.startsWith(`${ask.folder}/`)).length : 0
   const text = ask.kind === 'delete' ? {
     title: `Delete "${ask.mark.name}"?`, confirm: 'Move to Recycle Bin',
-    body: ask.mark.id.toLowerCase().endsWith('.md')
+    body: isMark(ask.mark.id)
       ? 'The document and its copy of the original go to the Recycle Bin. The file you added it from is not touched.'
       : 'The document goes to the Recycle Bin. The file it was made from is not touched.',
   } : ask.kind === 'delete-folder' ? {

@@ -203,3 +203,8 @@ export function fileSize(bytes: number) {
 
 /** Inside a hidden folder, such as .git. */
 export const isHidden = (file: File) => file.name.startsWith('~$') || /(^|\/)\./.test(`${placeOf(file)}/${file.name}`) || /^(thumbs\.db|desktop\.ini)$/i.test(file.name)
+
+/** A Mark, and not another document of the Library. */
+export const isMark = (id: string) => id.toLowerCase().endsWith('.md')
+/** Markdown without the lines that say where a page starts. */
+export const withoutPages = (text: string) => text.replace(/^<!-- page \d+ -->\n*/gm, '')

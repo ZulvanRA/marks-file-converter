@@ -3,7 +3,7 @@ import io
 from pathlib import Path
 
 from . import converter
-from .converter import ConvertError
+from .converter import LOCKED, ConvertError
 
 KINDS = (".pdf", ".jpg", ".jpeg", ".png", ".webp", ".bmp")
 LEVELS = {                       # longest side and quality of a photo, colours of a PNG, and dpi and quality inside a PDF
@@ -79,7 +79,7 @@ def pdf(path, how):
     pymupdf.TOOLS.mupdf_display_errors(False)
     with pymupdf.open(path) as source:
         if source.needs_pass:
-            raise ConvertError("This PDF is locked with a password. Remove the password, then add it again.")
+            raise ConvertError(LOCKED)
         if not source.page_count:
             raise ConvertError("This PDF has no pages.")
         if signed(source):

@@ -68,11 +68,11 @@ class Engine:
                 self.timer.daemon = True
                 self.timer.start()
 
-    def _run(self, job, progress, stopping):
+    def _run(self, request, progress, stopping):
         if self.closed:
             raise Stopped
         self._start()
-        self.pipe.send(job)
+        self.pipe.send(request)
         while True:
             if self.closed or stopping():
                 self._stop()
@@ -109,7 +109,7 @@ class Engine:
             self.process.terminate()
             self.process.join(5)
             self.pipe.close()
-        if self.helper:                    # the Word, Excel or PowerPoint that Marks started
+        if self.helper:                    # the Word or Excel that Marks started; PowerPoint never tells its process
             try:
                 os.kill(self.helper, signal.SIGTERM)
             except OSError:
@@ -124,7 +124,7 @@ class Engine:
                 self.lock.release()
 
     def close(self):
-        """End for good. A job that runs notices it and stops first, so that only one thread ends the process."""
+        """End for good. Work that runs notices it and stops first, so that only one thread ends the process."""
         self.closed = True
         free = self.lock.acquire(timeout=10)
         try:
