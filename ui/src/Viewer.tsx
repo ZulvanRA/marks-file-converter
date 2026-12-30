@@ -11,6 +11,7 @@ import { errorText, get, post, TARGET_NAMES, withoutPages, type Mark, type PageH
 import { FindBar, usePageFind, useQuery, useTextFind } from './FindBar'
 import { Markdown } from './Markdown'
 import { Mascot, toneOf, TypeIcon } from './Mascot'
+import { PageList } from './PageList'
 import { PageText } from './PageText'
 import { isPicture } from './Scan'
 import { useToast } from './Toasts'
@@ -35,7 +36,7 @@ function useShown(query: Record<string, string> | null) {
 type PagesProps = { shown: Extract<Shown, { kind: 'pages' }>; pane?: RefObject<HTMLDivElement | null>; label: string; hits?: PageHit[]; at?: number }
 const Pages = ({ shown, pane, label, hits = [], at = -1 }: PagesProps) => (
   <div className="original" ref={pane} tabIndex={0} role="region" aria-label={label}>
-    {shown.pages.map(([w, h], i) => (
+    <PageList sizes={shown.pages} keep={hits[at]?.page} page={(i) => { const [w, h] = shown.pages[i]; return (
       <figure key={i} data-page={i + 1}>
         <div className="page-sheet">
           <PageImage size={[w, h]} alt={`Page ${i + 1}`} src={`/page?key=${shown.key}&n=${i + 1}&w=1500`} />
@@ -45,7 +46,7 @@ const Pages = ({ shown, pane, label, hits = [], at = -1 }: PagesProps) => (
         </div>
         {shown.pages.length > 1 && <figcaption>{i + 1}</figcaption>}
       </figure>
-    ))}
+    ) }} />
   </div>
 )
 

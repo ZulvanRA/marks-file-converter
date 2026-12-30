@@ -12,7 +12,7 @@ import pytest
 
 sys.path[:0] = [str(Path(__file__).parents[1])]
 from marks import converter, export, index, links, targets
-from marks.library import Library
+from marks.library import Library, searchable
 
 RELS = ('<?xml version="1.0" encoding="{}"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="r1" '
         'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="http://e.com/x.png" TargetMode="External"/></Relationships>')
@@ -177,3 +177,46 @@ def test_search_waits_for_conversions(tmp_path):
         assert found.text(tmp_path / "a.txt") == "words"
     finally:
         found.close()
+
+
+@pytest.mark.parametrize("piece", ["![[a", "![a](x", "<img ", '<img src="', "[a](", "](", "<", "![a](<"])
+def test_no_text_is_slow_to_search(piece):
+    start = time.time()
+    list(converter._PICTURE.finditer(piece * 50_000))
+    searchable(piece * 50_000)
+    assert time.time() - start < 5
+
+
+def test_links_and_pictures_are_still_found():
+    text = '![a [b] c](x.png) ![](<y z.png>) <img alt="q" src=\'w.png\'> ![d](e(1).png)'
+    assert [m["wide"] or m["plain"] or m["src"] for m in converter._PICTURE.finditer(text)] == ["x.png", "y z.png", "w.png", "e(1).png"]
+    assert searchable("a [b](http://c.d/e) <i>f</i> [g][h](i) 1 < 2").split() == ["a", "[b]", "f", "[g][h]", "1", "<", "2"]
+
+
+def test_pictures_only_from_the_opened_folder(tmp_path):
+    for place in ("notes", "images"):
+        (tmp_path / "open" / place).mkdir(parents=True)
+    (tmp_path / "secret.png").write_bytes(b"SECRET")
+    (tmp_path / "open/images/a.png").write_bytes(b"shared")
+    (tmp_path / "open/notes/b.png").write_bytes(b"own")
+    note = tmp_path / "open/notes/n.md"
+    note.write_text("![](../images/a.png) ![](b.png) ![](../../secret.png)")
+    assert converter.pictures_beside(note, tmp_path / "open") == [("../images/a.png", b"shared"), ("b.png", b"own")]
+    assert converter.pictures_beside(note) == [("b.png", b"own")]
+
+
+def test_page_pictures_have_a_limit(tmp_path, monkeypatch):
+    import pymupdf
+    with pymupdf.open() as pdf:
+        for _ in range(4):
+            pdf.new_page(width=100, height=100)
+        pdf.save(tmp_path / "a.pdf")
+    monkeypatch.setattr(converter, "MOST_PAGES", 3)
+    with pytest.raises(converter.ConvertError, match="4 pages"):
+        targets.to_images(tmp_path / "a.pdf", tmp_path, print, None)
+    monkeypatch.setattr(converter, "MOST_PAGES", 4)
+    targets.to_images(tmp_path / "a.pdf", tmp_path, lambda text: None, None)
+    assert (tmp_path / "4.png").is_file()
+    monkeypatch.setattr(converter, "MOST_PICTURES", 10)
+    with pytest.raises(converter.ConvertError, match="GB"):
+        targets.to_images(tmp_path / "a.pdf", tmp_path, lambda text: None, None)

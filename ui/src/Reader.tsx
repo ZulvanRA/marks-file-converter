@@ -123,14 +123,22 @@ export function Reader({ id, find }: { id: string; find?: string }) {
     const line = pane.getBoundingClientRect().top + pane.clientHeight * 0.35
     let page = 1
     for (const el of pane.querySelectorAll<HTMLElement>('[data-page]')) {
-      if (el.getBoundingClientRect().top > line) break
+      const { top, height } = el.getBoundingClientRect()
+      if (top > line) break
       page = Number(el.dataset.page)
+      const count = Number(el.dataset.pages ?? 1)            // a part whose pages do not exist yet
+      if (count > 1) page += Math.min(count - 1, Math.floor(((line - top) / height) * count))
     }
     return page
   }
   const showPage = (pane: HTMLElement | null, page: number) => {
     const el = pane?.querySelector<HTMLElement>(`[data-page="${page}"]`)
-    if (pane && el) pane.scrollTo({ top: pane.scrollTop + el.getBoundingClientRect().top - pane.getBoundingClientRect().top - 12 })
+    // A page of a long document that is far away does not exist yet, only the space of its part.
+    const part = el ? undefined : [...(pane?.querySelectorAll<HTMLElement>('[data-pages]') ?? [])]
+      .find((b) => Number(b.dataset.page) <= page && page < Number(b.dataset.page) + Number(b.dataset.pages))
+    const into = part ? ((page - Number(part.dataset.page)) / Number(part.dataset.pages)) * part.offsetHeight : 0
+    const to = el ?? part
+    if (pane && to) pane.scrollTo({ top: pane.scrollTop + to.getBoundingClientRect().top + into - pane.getBoundingClientRect().top - 12 })
   }
   const last = useRef(1)
   const onScroll = (from: 'text' | 'original') => () => {

@@ -529,12 +529,26 @@ def to_excel(path, target, progress, helper):
 
 def to_images(path, out, progress, helper):
     import pymupdf
+    size = 0
+
+    def check_count(count):
+        if count > converter.MOST_PAGES:
+            raise ConvertError(f"This file has {count:,} pages. Marks makes pictures of up to {converter.MOST_PAGES:,} pages.")
+
+    def save(picture, n):
+        nonlocal size
+        picture.save(out / f"{n}.png")
+        size += (out / f"{n}.png").stat().st_size
+        if size > converter.MOST_PICTURES:
+            raise ConvertError(f"The pictures of this file would need more than {converter.MOST_PICTURES >> 30} GB.")
+
     if path.suffix.lower() in PICTURES:
         from PIL import Image, ImageOps, ImageSequence
         with Image.open(path) as image:
             for n, frame in enumerate(ImageSequence.Iterator(image), 1):
+                check_count(n)
                 frame = ImageOps.exif_transpose(frame)
-                (frame if frame.mode in ("RGB", "RGBA", "L", "LA", "P") else frame.convert("RGB")).save(out / f"{n}.png")
+                save(frame if frame.mode in ("RGB", "RGBA", "L", "LA", "P") else frame.convert("RGB"), n)
         return []
     source, notes = path, []
     if path.suffix.lower() != ".pdf":
@@ -546,9 +560,10 @@ def to_images(path, out, progress, helper):
                 raise ConvertError(converter.LOCKED)
             if not pdf.page_count:
                 raise ConvertError("This PDF has no pages.")
+            check_count(pdf.page_count)
             for n, page in enumerate(pdf, 1):
                 progress(f"Drawing page {n} of {pdf.page_count}")
-                page.get_pixmap(dpi=converter.fit_dpi(page, 200, 4000), alpha=False).save(out / f"{n}.png")
+                save(page.get_pixmap(dpi=converter.fit_dpi(page, 200, 4000), alpha=False), n)
     finally:
         if source != path:
             source.unlink(missing_ok=True)

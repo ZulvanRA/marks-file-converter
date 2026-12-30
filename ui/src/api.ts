@@ -67,11 +67,12 @@ const placeOf = (file: File) => places.get(file) ?? file.webkitRelativePath.spli
 
 /** The pictures that a Markdown file shows, when they were added together with it. */
 const pictures = new WeakMap<File, { link: string; file: File }[]>()
-const SHOWN = /!\[(?:[^[\]]|\[[^\]]*\])*\]\(\s*(?:<([^<>\n]+)>|((?:[^\s()<>]|\([^\s()]*\))+))|<img\b[^>]*?\bsrc\s*=\s*["']([^"']+)["']/gi
+const SHOWN = /!\[(?:[^[\]]|\[[^[\]]*\])*\]\(\s*(?:<([^<>\n]+)>|((?:[^\s()<>]|\([^\s()]*\))+))|<img\b[^<>]*?\bsrc\s*=\s*["']([^"']+)["']/gi
+const MOST_TEXT = 64 << 20                                  // larger files are added without their pictures
 export async function linkPictures(list: File[]) {
   const nearby = new Map(list.map((f) => [`${placeOf(f)}/${f.name}`.toLowerCase(), f]))
   for (const file of list) {
-    if (!/\.(md|markdown)$/i.test(file.name) || pictures.has(file)) continue
+    if (!/\.(md|markdown)$/i.test(file.name) || pictures.has(file) || file.size > MOST_TEXT) continue
     const found = new Map<string, File>()
     for (const [, wide, plain, src] of (await file.text()).matchAll(SHOWN)) {
       const link = wide ?? plain ?? src

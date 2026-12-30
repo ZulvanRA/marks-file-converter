@@ -331,3 +331,5 @@ body .ui-tfc[data-invalid] .ui-tfc__box:focus-within { outline-color: var(--ui-t
   body .ui-dlgc:not([data-leaving]) .ui-dlgc__panel { animation: appear 180ms ease both; }
 }
 * { scrollbar-width: thin; scrollbar-color: var(--aui-border-strong) transparent; }
+.page-block { max-width: 900px; margin: 0 auto; }
+.md-plain { white-space: pre-wrap; overflow-wrap: anywhere; }

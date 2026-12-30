@@ -10,6 +10,7 @@ import { errorText, fileSize, openCompress, post, type Bulky, type Level, type S
 import { Mascot, TypeIcon } from './Mascot'
 import type { Picture } from './Scan'
 import { useToast } from './Toasts'
+import { PageList } from './PageList'
 import { PageImage } from './Waiting'
 
 export const COMPRESSIBLE = '.pdf,.jpg,.jpeg,.png,.webp,.bmp'
@@ -123,10 +124,10 @@ function Compare({ file, choose, close }: { file: Bulky; choose: () => void; clo
         <div className="shrink-side"><SegmentedControl aria-label="What to show" size="sm" value={shown === 'original' ? 'original' : 'smaller'} onChange={setSide}
           options={[{ value: 'original', label: 'Original' }, { value: 'smaller', label: 'Compressed', disabled: !smaller }]} /></div>
         <div className="original" tabIndex={0} role="region" aria-label={shown === 'original' ? 'Original' : 'Compressed'}>
-          {file.pages.length ? file.pages.map(([w, h], i) => (
-            <figure key={i}><PageImage size={[w, h]} alt={`Page ${i + 1}`} src={`${source}?n=${i + 1}`} />
+          {file.pages.length ? <PageList sizes={file.pages} page={(i) => (
+            <figure key={i}><PageImage size={file.pages[i]} alt={`Page ${i + 1}`} src={`${source}?n=${i + 1}`} />
               {file.pages.length > 1 && <figcaption>{i + 1}</figcaption>}</figure>
-          )) : <figure><img alt={file.name} src={source} /></figure>}
+          )} /> : <figure><img alt={file.name} src={source} /></figure>}
         </div>
       </div>
     </div>

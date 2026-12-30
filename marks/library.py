@@ -79,7 +79,7 @@ def is_utf8(data):
 
 def searchable(text):
     """What a reader sees: without the addresses of links and pictures, and without tags."""
-    return re.sub(r"\]\([^)\n]*\)|<[^>\n]*>", lambda m: "]" if m[0][0] == "]" else " ", plain_markdown(text))
+    return re.sub(r"\]\((?:[^)\]\n]|\](?!\())*\)|<[^<>\n]*>", lambda m: "]" if m[0][0] == "]" else " ", plain_markdown(text))
 
 
 def plain_markdown(text):

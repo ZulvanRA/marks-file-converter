@@ -20,7 +20,7 @@ import bottle
 from . import __source__, __version__, links
 from .compress import KINDS, LEVELS
 from .conversions import Conversions
-from .converter import pictures_beside
+from .converter import pictures_beside, store_pictures
 from .engine import Engine, Stopped
 from .export import export
 from .folders import DOCUMENTS, Folder
@@ -250,7 +250,8 @@ class Service:
             """What the window can show of a document: pages, Markdown, or nothing."""
             if request.query.original:
                 return self._view(self.library.original(request.query.getunicode("original")), True)
-            return self._view(self._file(request.query.root, request.query.getunicode("path")))
+            file = self._file(request.query.root, request.query.getunicode("path"))
+            return self._view(file, pictures=self._beside(request.query.root, file))
 
         @api("GET", "/api/folder")
         def folder(body):
@@ -298,9 +299,6 @@ class Service:
             for number, links in json.loads(request.forms.getunicode("links") or "{}").items():
                 found[int(number)] = [(link, next(files).file.read()) for link in links]
             return found
-
-        def beside(path):
-            return pictures_beside(path) if path.suffix.lower() in (".md", ".markdown") else ()
 
         @api("POST", "/api/add")
         def add(body):
@@ -384,7 +382,7 @@ class Service:
                         parts.append((uploads[entry].raw_filename, uploads[entry].file, pictures.get(entry, ())))
                     else:
                         path = self._file(entry["root"], entry["path"])
-                        parts.append((path.name, open(path, "rb"), beside(path)))
+                        parts.append((path.name, open(path, "rb"), self._beside(entry["root"], path)))
                 return self.conversions.combine(request.forms.getunicode("name") or "", parts,
                                                 request.forms.getunicode("folder") or "")
             except (TypeError, KeyError, ValueError, StopIteration) as e:
@@ -399,7 +397,7 @@ class Service:
             path = self._file(body["root"], body["path"])
             folder = self.library.id(path.parent) if not body["root"] and path.parent != self.library.root else ""
             with open(path, "rb") as file:
-                return self.conversions.add(path.name, file, folder, body["target"], pictures=beside(path))
+                return self.conversions.add(path.name, file, folder, body["target"], pictures=self._beside(body["root"], path))
 
         @api("POST", "/api/conversion/<action>")
         def conversion(body, action):
@@ -589,6 +587,12 @@ class Service:
         """A document in the Library (no root) or in a folder the user opened."""
         return self._folder(root).file(path) if root else self.library.document(path)
 
+    def _beside(self, root, path):
+        """The pictures of a Markdown file, from inside the folder that the user opened."""
+        if path.suffix.lower() not in (".md", ".markdown"):
+            return ()
+        return pictures_beside(path, self._folder(root).root if root else self.library.root)
+
     def _scan(self, name, stream):
         self.scan_turn += 1                        # a newer picture replaces one that is still being read
         turn, key = self.scan_turn, secrets.token_hex(8)
@@ -649,7 +653,7 @@ class Service:
         found = item["done"][level]
         return {"before": found["before"], "after": found["after"], "smaller": bool(found["file"])}
 
-    def _view(self, file, original=False):
+    def _view(self, file, original=False, pictures=()):
         kind = file.suffix.lower()
         key = hashlib.sha1(f"{file}|{file.stat().st_mtime_ns}|{file.stat().st_size}".encode()).hexdigest()
         if kind in (".pdf", *PICTURES, ".tif", ".tiff"):
@@ -664,7 +668,7 @@ class Service:
             if original or kind not in TARGETS["markdown"]:
                 return {"kind": "none"}
             return {"kind": "markdown", "base": f"/preview/{key}/",
-                    "text": self.previews.markdown(key, file, lambda: turn != self.preview_turn)}
+                    "text": self.previews.markdown(key, file, lambda: turn != self.preview_turn, pictures)}
         except Stopped:
             return {"kind": "none"}
 
@@ -769,8 +773,13 @@ class Previews:
             return None
         return target
 
-    def markdown(self, key, file, stopping):
+    def markdown(self, key, file, stopping, pictures=()):
         if key not in self.documents:
+            if pictures:                           # the worker looks only beside the file itself
+                place = self.folder / key
+                place.mkdir(parents=True, exist_ok=True)
+                file = Path(shutil.copyfile(file, place / f"text{file.suffix.lower()}"))
+                store_pictures(file, pictures)
             text, images, _ = self.engine.run(file, "markdown", stopping=stopping)
             self.documents[key] = (text, images)
             while len(self.documents) > 12:

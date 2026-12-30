@@ -1,4 +1,4 @@
-import { memo, startTransition, useEffect, useMemo, useState, type ComponentProps } from 'react'
+import { Component, memo, startTransition, useEffect, useMemo, useState, type ComponentProps, type ReactNode } from 'react'
 import ReactMarkdown, { type Components } from 'react-markdown'
 import rehypeRaw from 'rehype-raw'
 import rehypeSanitize, { defaultSchema } from 'rehype-sanitize'
@@ -48,6 +48,18 @@ export function split(source: string): Chunk[] {
   return chunks
 }
 
+// Lists and quotes inside each other this often are not written by people, and would freeze the window.
+const DEEP = /^[ \t]{200,}(?:[-*+]|\d{1,9}[.)])[ \t]|^[ \t]*(?:(?:>|(?:[*+-]|\d{1,9}[.)])[ \t])[ \t]*){100,}[^\s>*+-]/m
+
+/** Shows the plain text when a part cannot be drawn, so that the rest of the window stays. */
+class Safe extends Component<{ text: string; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false }
+  static getDerivedStateFromError() { return { failed: true } }
+  render() {
+    return this.state.failed ? <pre className="md-plain">{this.props.text}</pre> : this.props.children
+  }
+}
+
 type PartProps = { chunk: Chunk; components: Components; full: boolean; find: string; onRows?: () => void }
 
 const Part = memo(function Part({ chunk, components, full, find, onRows }: PartProps) {
@@ -56,6 +68,7 @@ const Part = memo(function Part({ chunk, components, full, find, onRows }: PartP
     const all = chunk.text.trim().split('\n')
     return all.length > ROWS + 50 && all.every((l) => l.startsWith('|')) ? all : null
   }, [chunk.text])
+  const deep = useMemo(() => DEEP.test(chunk.text), [chunk.text])
   const left = lines ? lines.length - 2 - rows : 0
   // Rows that are not drawn yet still count when the user searches.
   const hidden = useMemo(() => {
@@ -66,9 +79,13 @@ const Part = memo(function Part({ chunk, components, full, find, onRows }: PartP
   useEffect(() => { if (rows !== ROWS) onRows?.() }, [rows, onRows])
   return (
     <div className="md-part" data-page={chunk.page ?? undefined}>
-      <ReactMarkdown remarkPlugins={remark} rehypePlugins={rehype} components={components}>
-        {lines ? lines.slice(0, rows + 2).join('\n') : chunk.text}
-      </ReactMarkdown>
+      {deep ? <pre className="md-plain">{chunk.text}</pre> : (
+        <Safe key={chunk.text} text={chunk.text}>
+          <ReactMarkdown remarkPlugins={remark} rehypePlugins={rehype} components={components}>
+            {lines ? lines.slice(0, rows + 2).join('\n') : chunk.text}
+          </ReactMarkdown>
+        </Safe>
+      )}
       {left > 0 && (
         <p className="md-more" data-hidden={hidden.length || undefined}>
           <Button variant="secondary" size="sm" onClick={() => setRows(rows + ROWS * 4)}>

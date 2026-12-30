@@ -27,6 +27,8 @@ class ConvertError(Exception):
 
 KNOWN_PICTURES = {"png", "jpg", "jpeg", "jpe", "jfif", "gif", "webp", "bmp", "svg", "tif", "tiff", "emf", "wmf", "ico", "avif", "heic", "jp2", "jxr", "wdp"}
 MOST_XML = 600 << 20               # bytes of XML in an Office file or book, unpacked
+MOST_PAGES = 2000                  # pictures that one document may become
+MOST_PICTURES = 4 << 30            # and their bytes
 MOST_CELLS = 300_000               # places that merged cells may take in one table
 
 
@@ -1002,8 +1004,8 @@ LOCKED = "This PDF is locked with a password. Remove the password, then add it a
 MISSING = "Some pictures are not stored with this document, so they are left out."
 # A fenced code block, a Markdown picture, or an <img> tag.
 _PICTURE = re.compile(r"""^(?P<fence>`{3,}|~{3,}).*?(?:^(?P=fence)[^\n]*$|\Z)
-    |(?P<md>!\[(?:[^\[\]]|\[[^\]]*\])*\]\(\s*)(?:<(?P<wide>[^<>\n]+)>|(?P<plain>(?:[^\s()<>]|\([^\s()]*\))+))
-    |(?P<img><img\b[^>]*?\bsrc\s*=\s*)(?P<quote>["'])(?P<src>.*?)(?P=quote)""", re.M | re.S | re.I | re.X)
+    |(?P<md>!\[(?:[^\[\]]|\[[^\[\]]*\])*\]\(\s*)(?:<(?P<wide>[^<>\n]+)>|(?P<plain>(?:[^\s()<>]|\([^\s()]*\))+))
+    |(?P<img><img\b[^<>]*?\bsrc\s*=\s*)(?P<quote>["'])(?P<src>.*?)(?P=quote)""", re.M | re.S | re.I | re.X)
 _LOCAL = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg", ".tif", ".tiff")
 
 
@@ -1015,9 +1017,11 @@ def local_picture(link):
     return name
 
 
-def pictures_beside(path):
-    """(link, content) of the pictures that a Markdown file shows from its own folder."""
+def pictures_beside(path, root=None):
+    """(link, content) of the pictures that a Markdown file shows from its own folder, or from
+    another folder inside `root`, the folder that the user opened."""
     path, found = Path(path), {}
+    root = Path(root or path.parent).resolve()
     stored = path.with_name(path.name + ".pictures")
     if (stored / "index.json").is_file():
         # Only copies that `store_pictures` made: a folder from someone else must not name other files.
@@ -1032,7 +1036,9 @@ def pictures_beside(path):
         name = link and local_picture(link)
         if name and link not in found:
             try:
-                found[link] = (path.parent / name).read_bytes()
+                picture = (path.parent / name).resolve()
+                if root in picture.parents:
+                    found[link] = picture.read_bytes()
             except (OSError, ValueError):
                 continue
     return list(found.items())
