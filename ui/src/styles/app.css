@@ -333,3 +333,6 @@ body .ui-tfc[data-invalid] .ui-tfc__box:focus-within { outline-color: var(--ui-t
 * { scrollbar-width: thin; scrollbar-color: var(--aui-border-strong) transparent; }
 .page-block { max-width: 900px; margin: 0 auto; }
 .md-plain { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* The mascot is taller than it is wide: fit it into the square icon places, which cut off what is too tall. */
+.ui-segc__icon:has(> .mascot), .ui-tvc__icon:has(> .mascot) { width: 18px; height: 18px; grid-template: 100% / 100%; }
