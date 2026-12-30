@@ -9,6 +9,7 @@ import tempfile
 from pathlib import Path
 from urllib.parse import unquote
 
+from .converter import KNOWN_PICTURES
 from .library import LibraryError
 
 STYLE = """
@@ -23,11 +24,15 @@ pre{background:#f3f6f9;padding:14px;border-radius:8px;white-space:pre-wrap;overf
 """
 
 
-def page(library, title, body):
-    """A complete page. `body` is what the viewer shows, already cleaned there."""
+def page(library, title, body, mark):
+    """A complete page. `body` is what the viewer shows, already cleaned there. Only pictures of the document itself go in."""
+    own = library.assets(library.file(mark))
+
     def inline(m):
         try:
             file = library.asset(unquote(html_lib.unescape(m[1])))
+            if file.parent != own or file.suffix.lower()[1:] not in KNOWN_PICTURES:
+                return 'src=""'
             mime = mimetypes.guess_type(file.name)[0] or "application/octet-stream"
             return f'src="data:{mime};base64,{base64.b64encode(file.read_bytes()).decode()}"'
         except (LibraryError, OSError):
@@ -50,8 +55,8 @@ def edge():
     raise LibraryError("Saving as PDF needs Microsoft Edge, which was not found. Save as HTML instead.")
 
 
-def export(library, title, body, target, kind):
-    text = page(library, title, body)
+def export(library, mark, title, body, target, kind):
+    text = page(library, title, body, mark)
     if kind == "html":
         try:
             target.write_text(text, "utf-8")
@@ -68,6 +73,8 @@ def print_pdf(text, target):
         source.write_text(text, "utf-8")
         try:
             subprocess.run([str(browser), "--headless=new", "--disable-gpu", "--no-first-run", "--disable-extensions",
+                            # Nothing may be loaded: every address goes to a place that does not answer.
+                            "--proxy-server=http://127.0.0.1:9", "--proxy-bypass-list=<-loopback>",
                             f"--user-data-dir={Path(folder) / 'profile'}", "--no-pdf-header-footer",
                             f"--print-to-pdf={result}", source.as_uri()],
                            timeout=120, capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)

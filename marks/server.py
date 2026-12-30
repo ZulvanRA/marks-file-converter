@@ -75,7 +75,7 @@ class Service:
         self.scans, self.scan_turn, self.scan_engine = OrderedDict(), 0, Engine()             # pictures on show
         self.shrinks, self.shrink_turn, self.shrink_engine = OrderedDict(), 0, Engine()       # files on show
         self.conversions = Conversions(lambda: self.library, Path(data) / "incoming", self._remember)
-        self.index = Index(Path(data) / "search", lambda: self.library.documents())
+        self.index = Index(Path(data) / "search", lambda: self.library.documents(), self.conversions.busy)
         self.pages, self.page_lock = OrderedDict(), threading.Lock()
         self.app = self._routes()
 
@@ -156,7 +156,6 @@ class Service:
 
         @app.get("/")
         def index():
-            self.unsaved = False
             answer = bottle.static_file("index.html", root=str(UI))
             if request.query.get("token"):
                 answer.set_cookie("marks", self.token, httponly=True, samesite="strict", path="/")
@@ -558,7 +557,7 @@ class Service:
             target = self.native.save_file(f"{info['name']}.{kind}", kind) if self.native else None
             if not target:
                 return {"saved": None}
-            export(self.library, info["name"], body["html"], Path(target), kind)
+            export(self.library, body["id"], info["name"], body["html"], Path(target), kind)
             return {"saved": str(target)}
 
         return app
@@ -738,7 +737,8 @@ class Service:
                 pymupdf.TOOLS.mupdf_display_errors(False)
                 with pymupdf.open(file) as pdf:
                     page = pdf[number - 1]
-                    zoom = width / page.rect.width
+                    # A page like a thread would need more memory than there is.
+                    zoom = min(width / page.rect.width, (40e6 / abs(page.rect)) ** .5)
                     self.pages[key] = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), alpha=False).tobytes("png")
                 while len(self.pages) > 40:
                     self.pages.popitem(last=False)

@@ -13,7 +13,7 @@ from docx.shared import Cm, Emu, Pt, RGBColor
 from docx.table import _Cell
 from docx.text.run import Run
 
-from .converter import MISSING
+from .converter import MISSING, MOST_CELLS
 
 BLOCKS = {"p", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "pre", "blockquote", "table", "hr", "div", "section", "article",
           "header", "footer", "main", "figure", "figcaption", "dl", "dt", "dd", "details", "summary", "center", "address", "aside", "nav"}
@@ -144,6 +144,8 @@ class Writer:
                     x += 1
                 wide = min(int_of(cell.get("colspan")), 60)
                 tall = min(int_of(cell.get("rowspan")), len(rows) - y)
+                if len(taken) + wide * tall > MOST_CELLS:
+                    wide = tall = 1
                 taken.update((y + b, x + a) for a in range(wide) for b in range(tall))
                 cells.append((y, x, tall, wide, cell))
                 x += wide

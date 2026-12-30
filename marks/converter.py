@@ -25,6 +25,11 @@ class ConvertError(Exception):
     """A problem to show to the user as it is."""
 
 
+KNOWN_PICTURES = {"png", "jpg", "jpeg", "jpe", "jfif", "gif", "webp", "bmp", "svg", "tif", "tiff", "emf", "wmf", "ico", "avif", "heic", "jp2", "jxr", "wdp"}
+MOST_XML = 600 << 20               # bytes of XML in an Office file or book, unpacked
+MOST_CELLS = 300_000               # places that merged cells may take in one table
+
+
 @dataclass
 class Document:
     """What one conversion collects: text, pictures and things the user must know."""
@@ -52,7 +57,8 @@ class Document:
         """Keep a picture (once) and return the link to it."""
         key = hashlib.sha256(data).hexdigest()
         if key not in self._hashes:
-            ext = re.sub(r"[^a-z0-9]", "", ext.lower()) or "bin"
+            ext = re.sub(r"[^a-z0-9]", "", ext.lower())
+            ext = ext if ext in KNOWN_PICTURES else "bin"       # a document may call a program a picture
             name = f"image-{len(self.images) + 1}.{ {'jpeg': 'jpg', 'jpe': 'jpg'}.get(ext, ext)}"
             self.images[name] = data
             self._hashes[key] = name
@@ -220,8 +226,10 @@ def html_to_markdown(html, doc, load_image=None):
                     while (r, c) in taken:
                         c += 1
                     row[c] = self.cells.get(id(td), "")
-                    cols, down = span(td, "colspan"), span(td, "rowspan")
-                    for rr in range(r, min(r + down, len(trs))):
+                    cols, down = span(td, "colspan"), min(span(td, "rowspan"), len(trs) - r)
+                    if len(taken) + cols * down > MOST_CELLS or (c + cols) * len(trs) > 4 * MOST_CELLS:
+                        cols = down = 1          # nobody can read such a table, and it would take minutes
+                    for rr in range(r, r + down):
                         for cc in range(c, c + cols):
                             taken[rr, cc] = True
                     c += cols
@@ -406,6 +414,25 @@ class PageReader:
                 good += score * len(text)
         return good, good / total if total else 0
 
+    @classmethod
+    def turns(cls, img, lines):
+        """How many quarter turns make the picture upright, judged by what was read in it."""
+        import numpy as np
+        if cls.quality(lines)[1] >= 0.85:
+            return 0
+        step = max(1, round(min(img.shape[:2]) / 900))           # a small copy is enough to compare
+        small = img[::step, ::step]
+        # Text that stands sideways has tall lines. Without enough lines, every direction is tried.
+        tall = [max(p[1] for p in box) - min(p[1] for p in box) > max(p[0] for p in box) - min(p[0] for p in box)
+                for box, text, _ in lines if len(text) > 2]
+        share = sum(tall) / len(tall) if len(tall) >= 5 else 0.5
+        best, turns = cls.quality(cls.read(np.ascontiguousarray(small)))[0], 0
+        for k in (1, 3) if share > 0.8 else (2,) if share < 0.2 else (1, 2, 3):
+            good = cls.quality(cls.read(np.ascontiguousarray(np.rot90(small, k))))[0]
+            if good > best * 1.1:
+                best, turns = good, k
+        return turns
+
     def __call__(self, page, dpi=200, **_):
         """Called by the PDF library for each page; adds the text that was read to the page."""
         import numpy as np
@@ -417,27 +444,19 @@ class PageReader:
         dpi = fit_dpi(page, dpi, 3000)
         pix = page.get_pixmap(dpi=dpi, alpha=False)
         img = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.width, 3)
-        lines, turns = self.read(img), 0
+        lines = self.read(img)
         if pix.height > 2.2 * pix.width and not page.get_text().strip():
             # The layout model is made for normal pages and drops parts of a long strip.
             self.strips[number] = self.lines_to_markdown(lines)
             self.pages[number] = (0, lines)
             return
-        _, average = self.quality(lines)
-        if average < 0.85:                        # maybe scanned sideways or upside down
-            step = max(1, round(min(img.shape[:2]) / 900))       # a small copy is enough to compare
-            small = img[::step, ::step]
-            best = self.quality(self.read(np.ascontiguousarray(small)))[0]
-            for k in (1, 2, 3):
-                good = self.quality(self.read(np.ascontiguousarray(np.rot90(small, k))))[0]
-                if good > best * 1.1:
-                    best, turns = good, k
-            if turns:                             # turn the page only if that really reads better
-                turned = self.read(np.ascontiguousarray(np.rot90(img, turns)))
-                if self.quality(turned)[0] > self.quality(lines)[0]:
-                    lines = turned
-                else:
-                    turns = 0
+        turns = self.turns(img, lines)
+        if turns:                                 # turn the page only if that really reads better
+            turned = self.read(np.ascontiguousarray(np.rot90(img, turns)))
+            if self.quality(turned)[0] > self.quality(lines)[0]:
+                lines = turned
+            else:
+                turns = 0
         rotation = -90 * turns % 360
         blank = not page.get_text().strip()
         if rotation:
@@ -1001,7 +1020,13 @@ def pictures_beside(path):
     path, found = Path(path), {}
     stored = path.with_name(path.name + ".pictures")
     if (stored / "index.json").is_file():
-        return [(link, (stored / name).read_bytes()) for link, name in json.loads((stored / "index.json").read_text("utf-8")).items()]
+        # Only copies that `store_pictures` made: a folder from someone else must not name other files.
+        try:
+            index = json.loads((stored / "index.json").read_text("utf-8"))
+            return [(link, (stored / name).read_bytes()) for link, name in index.items()
+                    if local_picture(link) and re.fullmatch(r"\d+\.[a-z]{3,4}", name) and (stored / name).is_file()]
+        except (OSError, ValueError, TypeError, AttributeError):
+            return []
     for m in _PICTURE.finditer(decode(path.read_bytes(), Document())):
         link = m["wide"] or m["plain"] or m["src"]
         name = link and local_picture(link)
@@ -1112,6 +1137,16 @@ OLD_FORMATS = {".doc": ".docx", ".rtf": ".docx", ".odt": ".docx", ".ppt": ".pptx
                ".ods": ".xlsx", ".xlsb": ".xlsx"}
 
 
+def check_size(path):
+    """A small file may unpack to more than the memory holds."""
+    if not zipfile.is_zipfile(path):
+        return
+    with zipfile.ZipFile(path) as file:
+        size = sum(i.file_size for i in file.infolist() if i.filename.lower().endswith((".xml", ".rels", ".xhtml", ".html", ".htm")))
+    if size > MOST_XML:
+        raise ConvertError("This file is too large when it is unpacked, so Marks does not open it.")
+
+
 def check(path):
     """Refuse files that are empty, locked, or not what their name says."""
     suffix = path.suffix.lower()
@@ -1123,6 +1158,8 @@ def check(path):
         raise ConvertError("This file is locked with a password, or it is an old Office file with a new file extension.")
     if suffix in (".docx", ".docm", ".pptx", ".xlsx", ".xlsm", ".epub") and not head.startswith(b"PK"):
         raise ConvertError(f"This is not a real {suffix} file. It may be damaged, or renamed from another type.")
+    if suffix in (".docx", ".docm", ".pptx", ".xlsx", ".xlsm", ".epub"):
+        check_size(path)
 
 
 def convert(path, folder="files", progress=None):

@@ -18,8 +18,10 @@ SECONDS = 180                      # then a document counts as unreadable
 
 def plain_text(path):
     """The words in a file, without reading scans. Runs in the second process."""
+    from . import converter
     path = Path(path)
     suffix = path.suffix.lower()
+    converter.check_size(path)
     if suffix in (".pdf", ".epub"):
         import pymupdf
         pymupdf.TOOLS.mupdf_display_errors(False)
@@ -31,16 +33,13 @@ def plain_text(path):
         text = workbook_text(path)
     elif suffix in (".html", ".htm", ".xhtml"):
         from bs4 import BeautifulSoup
-        from . import converter
         soup = BeautifulSoup(converter.decode(path.read_bytes(), converter.Document()), "lxml")
         for tag in soup(["script", "style"]):
             tag.decompose()
         text = soup.get_text(" ")
     elif suffix in (".csv", ".tsv", ".txt", ".log", ".markdown", ".json", ".xml", ".yaml", ".yml"):
-        from . import converter
         text = converter.decode(path.read_bytes(), converter.Document())
     elif suffix in (".xls", ".ipynb"):
-        from . import converter
         text = converter.convert(path).markdown
     else:                                         # pictures and old types: only their name is found
         text = ""
@@ -83,9 +82,10 @@ def workbook_text(path):
 
 
 class Index:
-    def __init__(self, folder, documents):
+    def __init__(self, folder, documents, busy=lambda: False):
         self.folder = Path(folder)
         self.documents = documents                # callable: the files to read, or None if the Library is away
+        self.busy = busy                          # whether documents are converted, which goes first
         self.engine, self.wake, self.closed = Engine(), threading.Event(), False
         self.texts, self.failed = {}, set()
         threading.Thread(target=self._run, daemon=True).start()
@@ -147,6 +147,8 @@ class Index:
                 return
             if name in self.failed or (self.folder / name).is_file():
                 continue
+            while self.busy() and not self.closed:
+                time.sleep(0.3)
             end = time.time() + SECONDS
             try:
                 text = self.engine.run(path, "text", stopping=lambda: self.closed or time.time() > end)

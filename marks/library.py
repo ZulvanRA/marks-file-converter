@@ -87,6 +87,25 @@ def plain_markdown(text):
     return _PAGE.sub("", text)
 
 
+def sound(meta):
+    """What `mark.json` may hold. One broken file must not hide the whole Library."""
+    kinds = {"original": str, "originalName": str, "sha256": str, "created": (int, float), "reviews": list}
+    meta = meta if isinstance(meta, dict) else {}
+    meta = {k: v for k, v in meta.items() if k not in kinds or isinstance(v, kinds[k]) and not isinstance(v, bool)}
+    if "reviews" in meta:
+        meta["reviews"] = [r for r in meta["reviews"] if isinstance(r, dict) and isinstance(r.get("message"), str)]
+    return meta
+
+
+def from_elsewhere(path):
+    """Marks cannot know where a file came from. With this note, Office opens it in Protected View."""
+    try:
+        with open(f"{path}:Zone.Identifier", "w", encoding="ascii") as note:
+            note.write("[ZoneTransfer]\r\nZoneId=3\r\n")
+    except OSError:                               # drives of other systems have no place for it
+        pass
+
+
 class Library:
     def __init__(self, root, types=(), create=True):
         self.types = {t for t in types if t != ".md"}      # files listed next to the Marks
@@ -174,7 +193,7 @@ class Library:
             stamp = file.stat().st_mtime_ns
             if self._metas.get(str(file), (None,))[0] != stamp:
                 meta = json.loads(file.read_text("utf-8"))
-                self._metas[str(file)] = (stamp, meta if isinstance(meta, dict) else {})
+                self._metas[str(file)] = (stamp, sound(meta))
             return dict(self._metas[str(file)][1])
         except (OSError, ValueError):
             return {}
@@ -320,6 +339,7 @@ class Library:
         if original:
             kept = assets / f"original{original.suffix.lower()}"
             write_file(kept, original.read_bytes())
+            from_elsewhere(kept)
             beside = original.with_name(original.name + ".pictures")      # of a Markdown file
             if beside.is_dir():
                 shutil.copytree(beside, kept.with_name(kept.name + ".pictures"), dirs_exist_ok=True)

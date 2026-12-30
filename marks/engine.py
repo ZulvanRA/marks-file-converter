@@ -16,8 +16,10 @@ class Stopped(Exception):
 
 def worker(connection):
     """Runs in the second process."""
-    from . import compress, converter, gentle, index, scan, targets
+    from . import gentle
     gentle.step_back()
+    gentle.limit_libraries()
+    from . import compress, converter, index, scan, targets
     while True:
         try:
             path, target, out = connection.recv()

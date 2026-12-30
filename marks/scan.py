@@ -58,16 +58,10 @@ def find_codes(pixels):
 def find_lines(pixels):
     import numpy as np
     height, width = pixels.shape[:2]
-    lines, turns = PageReader.read(pixels, words=True), 0
-    if lines and PageReader.quality([line[:3] for line in lines])[1] < 0.85:       # maybe sideways or upside down
-        step = max(1, round(min(height, width) / 900))
-        best = PageReader.quality(PageReader.read(np.ascontiguousarray(pixels[::step, ::step])))[0]
-        for k in (1, 2, 3):
-            good = PageReader.quality(PageReader.read(np.ascontiguousarray(np.rot90(pixels[::step, ::step], k))))[0]
-            if good > best * 1.1:
-                best, turns = good, k
-        if turns:
-            lines = PageReader.read(np.ascontiguousarray(np.rot90(pixels, turns)), words=True)
+    lines = PageReader.read(pixels, words=True)
+    turns = PageReader.turns(pixels, [line[:3] for line in lines]) if lines else 0
+    if turns:
+        lines = PageReader.read(np.ascontiguousarray(np.rot90(pixels, turns)), words=True)
 
     def back(points):
         """From the turned picture to the picture as it is shown."""

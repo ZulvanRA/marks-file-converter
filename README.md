@@ -54,6 +54,8 @@ Uninstalling Marks leaves this folder alone. Settings are in `%APPDATA%\Marks`, 
 - Excel holds only the tables Marks finds. Amounts such as `Rp 1.250.000` become numbers. A number that can be read in two ways, such as `12.750`, becomes one only if the rest of its column makes it clear, and stays text otherwise.
 - `.doc`, `.ppt` and `.rtf` must be saved as `.docx` or `.pptx` before they can become Markdown.
 - Pictures and data that a document links to on the internet or in other files are not loaded, so that nobody can see that you opened it. They are missing in the PDF, and a note says so.
+- The stored original of a document opens in Protected View in Office, because Marks cannot know who made it. Choose *Enable Editing* if you trust it.
+- Files whose content does not match their name, such as a web page named `.doc` or `.xls`, are refused.
 - Other PDFs are printed by Microsoft Edge.
 
 - Scanned PDFs have no text to find, select or search. Turn them into Markdown first.

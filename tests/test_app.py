@@ -485,7 +485,9 @@ def test_recent_has_what_was_opened_or_added(site):
 def test_unsaved_text_is_known_to_the_window(site):
     site("/api/unsaved", {"value": True})
     assert site.service.unsaved
-    site("/", raw=True)
+    site("/", raw=True)                          # a picture in a document may point here
+    assert site.service.unsaved
+    site("/api/unsaved", {"value": False})
     assert not site.service.unsaved
 
 

@@ -166,21 +166,35 @@ def markdown_to_html(doc):
 def clean(html):
     """Without anything that runs, loads or redirects."""
     from bs4 import BeautifulSoup
+    from bs4.element import PreformattedString
     soup = BeautifulSoup(html, "lxml")
-    for tag in soup(["script", "iframe", "frame", "object", "embed", "meta", "base", "link", "form", "noscript"]):
+    for tag in soup(["script", "iframe", "frame", "object", "embed", "meta", "base", "link", "form", "noscript", "template"]):
         tag.unwrap() if tag.name == "form" else tag.decompose()
+    for text in soup.find_all(string=lambda t: isinstance(t, PreformattedString)):       # comments and the like
+        text.extract()
+    for style in soup("style"):                   # a browser reads tags in it when it stands in a drawing
+        if style.find_parent(["svg", "math"]):
+            style.decompose()
+        elif "<" in style.get_text():
+            style.string = re.sub(r"<(?=[a-z/!?])", "", style.get_text(), flags=re.I)
+    for tag in soup.find_all(True):
+        for name in [n for n in tag.attrs if n.lower().startswith("on")]:
+            del tag[name]
     return soup
 
 
 def safe_html(html):
+    """The policy counts only in a head that comes before everything else."""
     soup = clean(html)
-    head = soup.head or soup.new_tag("head")
-    if soup.html and not soup.head:
-        soup.html.insert(0, head)
+    head, page = soup.new_tag("head"), soup.html or soup.new_tag("html")
+    for old in soup("head"):
+        head.extend([part.extract() for part in list(old.children)])
+        old.extract()
+    page.insert(0, head)
     head.insert(0, soup.new_tag("meta", attrs={
         "http-equiv": "Content-Security-Policy", "content": "default-src 'none'; img-src data:; style-src 'unsafe-inline'"}))
     head.insert(0, soup.new_tag("meta", attrs={"charset": "utf-8"}))
-    return "<!doctype html>" + str(soup)
+    return "<!doctype html>" + str(page)
 
 
 def pictures_to_pdf(path):
