@@ -1,6 +1,18 @@
-# Marks
+# Marks - File Converter
 
-A Windows app that turns PDF, Word, Excel, PowerPoint, web pages, e-books, notebooks, photos and scans into Markdown, PDF, Word, Excel or images, and keeps the results in a Library you can read, search and correct. Everything runs on this computer.
+Turn PDF, Word, Excel, PowerPoint, web pages, e-books, notebooks, photos and scans into Markdown, PDF, Word, Excel or images. Everything stays on your computer.
+
+**[Download for Windows](https://github.com/ZulvanRA/marks-file-converter/releases/latest)**
+
+![The Home page of Marks](docs/marks-home.png)
+
+## Install
+
+1. Open the link above on a Windows PC and download `Marks-Setup-<version>.exe`. Marks does not run on phones.
+2. Open the file. The installer is not signed, so Windows may show "Windows protected your PC". If you downloaded it from this page and want to go on, choose *More info*, then *Run anyway*.
+3. Marks is installed for your account only. Remove it in Windows Settings, under Apps.
+
+Marks keeps the results in a Library you can read, search and correct.
 
 ## Use
 
@@ -59,4 +71,4 @@ Uninstalling Marks leaves this folder alone. Settings are in `%APPDATA%\Marks`, 
 
 Marks is free software under the GNU Affero General Public License 3.0 (`LICENSE`). The PDF engine, PyMuPDF, requires this.
 
-If you give Marks to others, also for free, offer them its source code under the same license. Put its address into `__source__` in `marks/__init__.py`, and Settings links to it. The parts of Marks and their licenses are in `packaging/THIRD-PARTY.md` and, with full texts, under Settings, Licenses.
+If you give Marks to others, also for free, offer them its source code under the same license. The address of the source code stands in `__source__` in `marks/__init__.py`, and Settings links to it. Change it if you publish your own version. The parts of Marks and their licenses are in `packaging/THIRD-PARTY.md` and, with full texts, under Settings, Licenses.
