@@ -10,7 +10,10 @@ Turn PDF, Word, Excel, PowerPoint, web pages, e-books, notebooks, photos and sca
 
 1. Open the link above on a Windows PC and download `Marks-Setup-<version>.exe`. Marks does not run on phones.
 2. Open the file. The installer is not signed, so Windows may show "Windows protected your PC". If you downloaded it from this page and want to go on, choose *More info*, then *Run anyway*.
-3. Marks is installed for your account only. Remove it in Windows Settings, under Apps.
+3. Choose where to install it. *Browse* lets you pick another drive, for example `D:\Marks`. Folders such as `C:\Program Files` do not work, because Marks is installed for your account only.
+4. Remove it in Windows Settings, under Apps.
+
+To move an installed Marks, run the installer again and pick another folder. Your documents stay where they are; move them separately (see [Where documents are](#where-documents-are)).
 
 Marks keeps the results in a Library you can read, search and correct.
 
@@ -58,6 +61,8 @@ Uninstalling Marks leaves this folder alone. Settings are in `%APPDATA%\Marks`, 
 - Backups made before version 1.7 may miss pictures that were replaced.
 
 ## Develop
+
+How Marks works inside, step by step: [Program guide](docs/program-guide.md) (written for version 1.7.5).
 
     py -3.13 -m venv .venv ; .venv\Scripts\pip install -r requirements-dev.txt
     npm --prefix ui install
