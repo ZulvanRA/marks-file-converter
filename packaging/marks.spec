@@ -18,6 +18,10 @@ a = Analysis([str(root / "packaging/start.py")], pathex=[str(root)], datas=datas
 modules = {entry[0].replace("\\", "/").split("/")[0].split(".")[0] for group in (a.pure, a.binaries, a.datas) for entry in group}
 licenses.collect(modules, Path(workpath) / "licenses.json")
 a.datas += [("marks/licenses.json", str(Path(workpath) / "licenses.json"), "DATA")]
+# Parts of the packages that Marks never uses: reading videos, and files for writing C++ programs.
+unused = lambda name: name.startswith("cv2/opencv_videoio_ffmpeg") or name.startswith("pymupdf/mupdf-devel/")
+for group in (a.binaries, a.datas):
+    group[:] = [entry for entry in group if not unused(entry[0].replace("\\", "/"))]
 pyz = PYZ(a.pure)
 exe = EXE(pyz, a.scripts, exclude_binaries=True, name="Marks", icon=str(root / "marks/marks.ico"), console=False, upx=False)
 COLLECT(exe, a.binaries, a.datas, name="Marks", upx=False)
