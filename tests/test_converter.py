@@ -377,3 +377,37 @@ def test_image(samples, tmp_path):
     d = c.convert(tmp_path / "shot.png")
     assert "12.750.000,00" in d.markdown and "| Siti Rahmawati | Ketua | 87,5 |" in d.markdown
     assert d.reviews[0]["page"] == 1
+
+
+# --- the processor
+
+def test_models_use_few_cores(monkeypatch):
+    import onnxruntime
+    import rapidocr
+    from marks import gentle
+    for count, limit in ((1, 1), (2, 2), (4, 2), (8, 2), (12, 3), (16, 4), (64, 4)):
+        monkeypatch.setattr(gentle.os, "cpu_count", lambda: count)
+        assert gentle.threads() == limit
+    gentle.limit_models()
+    gentle.limit_models()                        # twice changes nothing
+    model = str(next(Path(rapidocr.__file__).parent.rglob("*.onnx")))
+    options = onnxruntime.InferenceSession(model).get_session_options()
+    assert options.intra_op_num_threads == 4
+    assert options.get_session_config_entry("session.intra_op.allow_spinning") == "0"
+    single = onnxruntime.SessionOptions()
+    single.intra_op_num_threads = 1
+    assert onnxruntime.InferenceSession(model, single).get_session_options().intra_op_num_threads == 1
+
+
+def test_worker_lets_other_programs_go_first(tmp_path):
+    import win32api
+    import win32process
+    from marks.engine import Engine
+    (tmp_path / "a.txt").write_text("hello")
+    engine = Engine()
+    try:
+        assert engine.run(tmp_path / "a.txt", "text") == "hello"
+        handle = win32api.OpenProcess(0x1000, False, engine.process.pid)     # PROCESS_QUERY_LIMITED_INFORMATION
+        assert win32process.GetPriorityClass(handle) == win32process.BELOW_NORMAL_PRIORITY_CLASS
+    finally:
+        engine.close()

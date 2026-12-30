@@ -18,6 +18,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import quote, unquote
 
+from . import gentle
+
 
 class ConvertError(Exception):
     """A problem to show to the user as it is."""
@@ -367,6 +369,7 @@ class PageReader:
     def read(cls, img, words=False):
         """Image array -> [(box, text, score)], with `words` also [(word, score, box)] of each line"""
         if cls.engine is None:
+            gentle.limit_models()
             from rapidocr import RapidOCR
             # Without the direction classifier, upside-down text scores low and is noticed.
             cls.engine = RapidOCR(params={"Global.use_cls": False, "Global.log_level": "critical"})
@@ -545,6 +548,7 @@ def missed_pictures(page, seen):
 
 def convert_pdf(path, doc, data=None):
     import pymupdf
+    gentle.limit_models()
     from pymupdf4llm.helpers.document_layout import parse_document
     from pymupdf4llm.ocr import OCRMode
     pymupdf.TOOLS.mupdf_display_errors(False)
