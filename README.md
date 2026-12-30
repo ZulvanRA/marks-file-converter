@@ -55,8 +55,6 @@ Uninstalling Marks leaves this folder alone. Settings are in `%APPDATA%\Marks`, 
     .venv\Scripts\python -m pytest
     .\build.ps1                                   # dist\Marks-Setup-<version>.exe (needs Inno Setup 6)
 
-The Satoshi font files are not in git, because their license does not allow passing them on. Download them from fontshare.com and put `Satoshi-Variable.woff2` and `Satoshi-VariableItalic.woff2` in `ui/src/fonts`.
-
 ## License
 
 Marks is free software under the GNU Affero General Public License 3.0 (`LICENSE`). The PDF engine, PyMuPDF, requires this.

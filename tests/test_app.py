@@ -556,7 +556,7 @@ def test_licenses(site, tmp_path, monkeypatch):
     licenses.collect({"docx", "pymupdf", "numpy", "webview"}, server.LICENSES)
     parts = site("/api/licenses")[1]["parts"]
     names = [p["name"] for p in parts]
-    assert names[0] == "Marks" and {"affectUI", "Hugeicons", "Satoshi", "Python", "react", "pymupdf", "python-docx", "PyInstaller".lower()} <= {n if n != "PyInstaller" else "pyinstaller" for n in names}
+    assert names[0] == "Marks" and {"affectUI", "Hugeicons", "Plus Jakarta Sans", "Python", "react", "pymupdf", "python-docx", "PyInstaller".lower()} <= {n if n != "PyInstaller" else "pyinstaller" for n in names}
     assert "pytest" not in names and all(p["license"] for p in parts)
     assert "GNU AFFERO" in site("/api/licenses?part=0")[1]["text"] and "AFFERO" in site(f"/api/licenses?part={names.index('pymupdf')}")[1]["text"]
     monkeypatch.setitem(licenses.NAMES, "python-docx", "")

@@ -55,7 +55,8 @@ def collect(modules, target):
         ("Python", sys.version.split()[0], "PSF-2.0", joined([Path(sys.base_prefix) / "LICENSE.txt"])),
         ("affectUI", "", "MIT", extra("affectUI")), ("Hugeicons", "", "MIT", extra("Hugeicons")),
         ("Microsoft WebView2 SDK", "", "BSD-3-Clause", extra("WebView2")),
-        ("Satoshi", "", "ITF Free Font License", joined([ROOT / "ui/src/fonts/FFL.txt"])),
+        ("Plus Jakarta Sans", "", "OFL-1.1", joined([ROOT / "ui/src/fonts/OFL.txt"])),
+        ("Satoshi (the word Marks in the logo)", "", "ITF Free Font License", extra("Satoshi")),
         *(p for p in python_parts(["PyInstaller"]) if p[0].lower() == "pyinstaller"),        # its starter is part of Marks.exe
     }
     missing = [p[0] for p in parts if not p[2] or len(p[3]) < 200]

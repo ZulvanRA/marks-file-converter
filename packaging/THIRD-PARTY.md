@@ -11,4 +11,5 @@ Marks itself is under the GNU AGPL 3.0 (`LICENSE`). `packaging/licenses.py` puts
 - pywebview (BSD-3-Clause), Bottle (MIT), Send2Trash (BSD-3-Clause), Python.NET (MIT)
 - React (MIT), react-markdown, remark-gfm, rehype-raw, rehype-sanitize (MIT), Lucide icons (ISC)
 - affectUI free components, https://www.affectui.com (MIT), with icons from Hugeicons Free (MIT)
-- Satoshi typeface, Indian Type Foundry, ITF Free Font License. It may not be extracted from this app or passed on as a font file.
+- Plus Jakarta Sans typeface, Tokotype (SIL Open Font License 1.1)
+- The word Marks in the logo is drawn in Satoshi, Indian Type Foundry (ITF Free Font License, which allows logos). No Satoshi font file is included.

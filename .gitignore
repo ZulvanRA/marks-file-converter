@@ -4,5 +4,3 @@ __pycache__/
 /build/
 /dist/
 /marks/ui/
-# Satoshi may be built into the app but not passed on as a file (ITF Free Font License)
-*.woff2

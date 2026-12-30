@@ -9,7 +9,7 @@ import { TreeView, type TreeNode } from '@/components/ui/tree-view-clean'
 import { toolOf, useActions, viewOf } from './actions'
 import { isMark, TARGET_NAMES } from './api'
 import { iconType, MAIN, toolName } from './Home'
-import { Mascot, TypeIcon } from './Mascot'
+import { Mascot, TypeIcon, Wordmark } from './Mascot'
 
 export function Sidebar() {
   const { state, view, go, ask, pick, search, viewFolder, set } = useActions()
@@ -66,7 +66,7 @@ export function Sidebar() {
   )
   return (
     <aside className="sidebar" data-wide={wide || undefined} aria-label="Sidebar">
-      <div className="brand">{wide && <><Mascot size={28} /><span>Marks</span></>}{toggle}</div>
+      <div className="brand">{wide && <><Mascot size={28} /><span><Wordmark /></span></>}{toggle}</div>
       {!wide && <button type="button" className="brand-small" aria-label="Marks, go to Home" onClick={() => go({ name: 'home' })}><Mascot size={30} /></button>}
       <div className="add">
         {wide ? <Button onClick={pick}>{adding}</Button>
