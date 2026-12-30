@@ -14,6 +14,7 @@ export type Ask =
   | { kind: 'again'; mark: Mark } | { kind: 'versions'; mark: Mark } | { kind: 'move-folder'; folder: string }
   | { kind: 'rename-folder'; folder: string } | { kind: 'delete-folder'; folder: string }
   | { kind: 'settings' }
+  | { kind: 'licenses' }
 
 export type Actions = {
   state: AppState

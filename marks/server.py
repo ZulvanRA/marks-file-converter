@@ -17,7 +17,7 @@ from wsgiref.simple_server import WSGIRequestHandler, WSGIServer, make_server
 
 import bottle
 
-from . import __version__, links
+from . import __source__, __version__, links
 from .compress import KINDS, LEVELS
 from .conversions import Conversions
 from .converter import pictures_beside
@@ -29,6 +29,7 @@ from .library import Conflict, Library, LibraryError
 from .targets import POWERPOINT, TARGETS, WORD
 
 UI = Path(__file__).parent / "ui"
+LICENSES = Path(__file__).parent / "licenses.json"            # made by a build
 PICTURES = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".svg"}
 CLOUD = ("onedrive", "dropbox", "google drive", "googledrive", "icloud", "box sync", "nextcloud", "owncloud", "pcloud", "proton drive")
 CLOUD_NAMES = {"my drive", "drive saya", "shared drives", "drive bersama", "box", "mega", "megasync", "sync", "syncthing"}    # the whole name
@@ -230,6 +231,16 @@ class Service:
         @api("GET", "/api/conversions")
         def conversions(body):
             return self.conversions.list()
+
+        @api("GET", "/api/licenses")
+        def licenses(body):
+            """The parts of Marks, or the license text of one of them. A build collects them."""
+            if not LICENSES.exists():
+                raise LibraryError("The license texts are added when Marks is built. See LICENSE and packaging/THIRD-PARTY.md.")
+            parts = json.loads(LICENSES.read_text("utf-8"))
+            if request.query.part:
+                return {"text": parts[int(request.query.part)]["text"]}
+            return {"source": __source__, "parts": [{k: p[k] for k in ("name", "version", "license")} for p in parts]}
 
         @api("GET", "/api/mark")
         def mark(body):

@@ -57,6 +57,8 @@ Uninstalling Marks leaves this folder alone. Settings are in `%APPDATA%\Marks`, 
 
 The Satoshi font files are not in git, because their license does not allow passing them on. Download them from fontshare.com and put `Satoshi-Variable.woff2` and `Satoshi-VariableItalic.woff2` in `ui/src/fonts`.
 
-## Before sharing Marks
+## License
 
-PyMuPDF is licensed under AGPL-3.0. Giving Marks to others means offering its source code under the same terms, or buying a commercial license from Artifex. See `packaging/THIRD-PARTY.md`.
+Marks is free software under the GNU Affero General Public License 3.0 (`LICENSE`). The PDF engine, PyMuPDF, requires this.
+
+If you give Marks to others, also for free, offer them its source code under the same license. Put its address into `__source__` in `marks/__init__.py`, and Settings links to it. The parts of Marks and their licenses are in `packaging/THIRD-PARTY.md` and, with full texts, under Settings, Licenses.

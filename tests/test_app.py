@@ -545,3 +545,20 @@ def test_compress_does_not_hold_up_the_rest(site, tmp_path):
     place = site.service.shrinks[item["key"]]["file"].parent
     assert site("/api/compress/close", {"key": item["key"]})[0] == 200 and not place.exists()
     assert site("/api/compress/run", {"key": item["key"], "level": "small"})[0] == 400
+
+
+def test_licenses(site, tmp_path, monkeypatch):
+    monkeypatch.setattr(server, "LICENSES", tmp_path / "licenses.json")
+    status, answer = site("/api/licenses")
+    assert status == 400 and b"when Marks is built" in answer
+    sys.path.insert(0, str(Path(__file__).parents[1] / "packaging"))
+    import licenses
+    licenses.collect({"docx", "pymupdf", "numpy", "webview"}, server.LICENSES)
+    parts = site("/api/licenses")[1]["parts"]
+    names = [p["name"] for p in parts]
+    assert names[0] == "Marks" and {"affectUI", "Hugeicons", "Satoshi", "Python", "react", "pymupdf", "python-docx", "PyInstaller".lower()} <= {n if n != "PyInstaller" else "pyinstaller" for n in names}
+    assert "pytest" not in names and all(p["license"] for p in parts)
+    assert "GNU AFFERO" in site("/api/licenses?part=0")[1]["text"] and "AFFERO" in site(f"/api/licenses?part={names.index('pymupdf')}")[1]["text"]
+    monkeypatch.setitem(licenses.NAMES, "python-docx", "")
+    with pytest.raises(SystemExit, match="python-docx"):
+        licenses.collect({"docx"}, tmp_path / "x.json")

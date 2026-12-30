@@ -233,6 +233,12 @@ main { min-width: 0; min-height: 0; margin: 6px 6px 6px 0; overflow: hidden; bor
 .cloud { display: flex; gap: 8px; padding: 9px 11px; border-radius: var(--aui-radius); background: var(--aui-warning-soft); color: var(--aui-warning); } .cloud svg { flex: none; margin-top: 2px; }
 .about { display: flex; align-items: center; gap: 14px; padding-top: 18px; border-top: 1px solid var(--aui-border); }
 
+.about p { flex: 1; }
+.licenses { height: min(420px, 50vh); overflow: auto; } .licenses li + li { border-top: 1px solid var(--aui-border); }
+.licenses button { display: flex; align-items: center; gap: 12px; width: 100%; padding: 9px 8px; border: 0; background: none; text-align: left; cursor: pointer; } .licenses button:hover { background: var(--hover); } .licenses button:focus-visible { outline-offset: -2px; }
+.licenses span { flex: 1; min-width: 0; font-weight: 600; } .licenses small { color: var(--aui-muted); font-weight: 500; } .licenses button > small { max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .licenses svg { flex: none; color: var(--aui-muted); }
+.license-text { height: min(420px, 50vh); margin: 0; padding: 12px; overflow: auto; border-radius: var(--aui-radius); background: var(--aui-subtle); font: 12px/1.5 var(--aui-font-mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+
 /* ---- controls in the greys of the page */
 body dialog .ui-tfc__box { background: var(--page); }
 /* The ring belongs to the box that people see, not to the bare text field inside it. */

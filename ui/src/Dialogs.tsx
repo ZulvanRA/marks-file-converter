@@ -1,18 +1,19 @@
-import { useState, type FormEvent } from 'react'
-import { CloudAlert, FolderOpen } from 'lucide-react'
+import { useEffect, useState, type FormEvent } from 'react'
+import { ChevronLeft, ChevronRight, CloudAlert, FolderOpen } from 'lucide-react'
 import { Button } from '@/components/ui/button-clean'
 import { AlertDialog, Dialog } from '@/components/ui/dialog-clean'
 import { SegmentedControl } from '@/components/ui/segmented-control-clean'
 import { Select } from '@/components/ui/select-clean'
 import { TextField } from '@/components/ui/text-field-clean'
 import { folderName, useActions, viewOf, type Ask, type View } from './actions'
-import { errorText, isMark, plural, post, type TextSize, type Theme } from './api'
+import { errorText, get, isMark, plural, post, type TextSize, type Theme } from './api'
 import { Mascot } from './Mascot'
 import { useToast } from './Toasts'
 
 export function Dialogs({ ask, close }: { ask: Ask | null; close: () => void }) {
   if (!ask) return null
   if (ask.kind === 'settings') return <Settings close={close} />
+  if (ask.kind === 'licenses') return <Licenses close={close} />
   if (ask.kind === 'versions') return <Versions ask={ask} close={close} />
   if (ask.kind === 'move' || ask.kind === 'move-folder') return <Move ask={ask} close={close} />
   if (ask.kind === 'rename' || ask.kind === 'rename-folder') return <Name ask={ask} close={close} />
@@ -157,7 +158,7 @@ function Versions({ ask: { mark }, close }: { ask: Of<'versions'>; close: () => 
 }
 
 function Settings({ close }: { close: () => void }) {
-  const { state, refresh, go } = useActions()
+  const { state, refresh, go, ask } = useActions()
   const toast = useToast()
   const { theme, textSize, library, synced, window: frame } = state.settings
   const set = (values: object) => post('/api/settings', values).then(refresh).catch((e) => toast(errorText(e), 'danger'))
@@ -185,8 +186,34 @@ function Settings({ close }: { close: () => void }) {
             <Button size="sm" variant="ghost" icon={<FolderOpen size={15} />} onClick={() => post('/api/open', { what: 'library' })}>Open in File Explorer</Button></div>
           <small>Changing the folder does not move your documents.</small></div>
         <div className="about"><Mascot size={44} />
-          <p>Marks {state.version}<br /><small>Uses PyMuPDF (AGPL-3.0), RapidOCR, affectUI and the Satoshi typeface by Indian Type Foundry.</small></p></div>
+          <p>Marks {state.version}<br /><small>Free software under the GNU AGPL 3.0, without any warranty.</small></p>
+          <Button size="sm" variant="secondary" onClick={() => ask({ kind: 'licenses' })}>Licenses</Button></div>
       </div>
+    </Dialog>
+  )
+}
+
+type Part = { name: string; version: string; license: string }
+
+/** Marks, everything that is built into it, and the license text of each. */
+function Licenses({ close }: { close: () => void }) {
+  const { ask } = useActions()
+  const [list, setList] = useState<{ source: string; parts: Part[] }>()
+  const [open, setOpen] = useState<{ part: Part; text: string }>()
+  const [error, setError] = useState('')
+  const load = <T,>(use: (answer: T) => void, query = {}) => get<T>('/api/licenses', query).then(use, (e) => setError(errorText(e)))
+  useEffect(() => { void load(setList) }, [])
+  return (
+    <Dialog open size="lg" title={open ? open.part.name : 'Licenses'} onOpenChange={(o) => !o && close()}
+      description={open ? open.part.license : 'Marks is free software under the GNU AGPL 3.0. It comes without any warranty, and is made with the software below.'}
+      footer={<><Button variant="ghost" icon={<ChevronLeft size={16} />} onClick={() => (open ? setOpen(undefined) : ask({ kind: 'settings' }))}>{open ? 'All licenses' : 'Settings'}</Button>
+        {list?.source && !open && <Button variant="secondary" onClick={() => post('/api/open', { what: 'link', url: list.source })}>Source code</Button>}
+        <Button onClick={close}>Done</Button></>}>
+      {error && <p role="alert">{error}</p>}
+      {open ? <pre className="license-text" tabIndex={0} aria-label={`License of ${open.part.name}`}>{open.text}</pre>
+        : <ul className="licenses">{list?.parts.map((part, i) => (
+          <li key={part.name + part.version}><button type="button" onClick={() => load<{ text: string }>(({ text }) => setOpen({ part, text }), { part: String(i) })}>
+            <span>{part.name} <small>{part.version}</small></span><small>{part.license}</small><ChevronRight size={16} aria-hidden /></button></li>))}</ul>}
     </Dialog>
   )
 }
